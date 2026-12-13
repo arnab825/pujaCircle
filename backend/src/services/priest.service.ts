@@ -11,6 +11,7 @@ import {
 } from '@/schemas/priest.schema.js';
 import { cloudinaryService } from '@/services/cloudinary.service.js';
 import { toISTDateString, toISTTimeString } from '@/services/availability.service.js';
+import { rankPriests } from '@/services/priest-ranking.service.js';
 import { AppError } from '@/utils/AppError.js';
 import { PriestViewModel, PriestServiceViewModel, toPriestViewModel } from '@/views/priest.view.js';
 import { getPagination } from '@/utils/pagination.js';
@@ -278,7 +279,8 @@ export class PriestService {
       servicesByPriest.set(s.priestId, list);
     }
 
-    return records.map((p) => this.formatPriestViewModel(p, servicesByPriest.get(p.id) || []));
+    const formatted = records.map((p) => this.formatPriestViewModel(p, servicesByPriest.get(p.id) || []));
+    return rankPriests(formatted, params);
   }
 
   // Retrieve a single priest profile with configured services

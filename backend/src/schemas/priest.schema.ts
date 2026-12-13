@@ -41,6 +41,8 @@ export const priestFilterParamsSchema = z.object({
   serviceName: z.string().optional(),
   ritualSlug: z.string().optional(),
   language: z.string().optional(),
+  preferredLanguage: z.string().optional(),
+  serviceArea: z.string().optional(),
   searchQuery: z.string().optional(),
   date: z.string().optional(),
   status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'ALL']).optional(),
