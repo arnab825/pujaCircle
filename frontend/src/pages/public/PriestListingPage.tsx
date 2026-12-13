@@ -6,6 +6,7 @@ import { Address } from '@/types/address.types';
 import { useAuthStore } from '@/store/auth.store';
 import { Priest } from '@/types/priest.types';
 import { PriestCard } from '@/components/priest/PriestCard';
+import { PreferenceTextBox } from '@/components/priest/PreferenceTextBox';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -202,6 +203,11 @@ export const PriestListingPage: React.FC = () => {
             ✓ Zero Online Advance
           </span>
         </div>
+      </div>
+
+      {/* Centered Highlighted Find Ideal Priest CTA */}
+      <div className="flex justify-center pt-1">
+        <PreferenceTextBox onSubmit={(text) => setSearchQuery(text)} />
       </div>
 
       {/* Search & Filter Control Hub */}
