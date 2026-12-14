@@ -10,7 +10,7 @@ import {
   PriestWorkingHoursInput,
 } from '@/schemas/priest.schema.js';
 import { cloudinaryService } from '@/services/cloudinary.service.js';
-import { toISTDateString, toISTTimeString } from '@/services/availability.service.js';
+import { availabilityService, toISTDateString, toISTTimeString } from '@/services/availability.service.js';
 import { rankPriests } from '@/services/priest-ranking.service.js';
 import { AppError } from '@/utils/AppError.js';
 import { PriestViewModel, PriestServiceViewModel, toPriestViewModel } from '@/views/priest.view.js';
@@ -244,11 +244,6 @@ export class PriestService {
       .innerJoin(users, eq(priestProfiles.userId, users.id))
       .where(and(...conditions));
 
-    if (params?.page || params?.limit) {
-      const { limit, offset } = getPagination(params);
-      query = query.limit(limit).offset(offset) as any;
-    }
-
     const records = await query;
     if (records.length === 0) return [];
 
@@ -280,7 +275,35 @@ export class PriestService {
     }
 
     const formatted = records.map((p) => this.formatPriestViewModel(p, servicesByPriest.get(p.id) || []));
-    return rankPriests(formatted, params);
+
+    if (params?.date) {
+      const requestedDate = params.date;
+      await Promise.all(
+        formatted.map(async (priest) => {
+          try {
+            const matchingService = (priest.services || []).find((s) =>
+              params.catalogId
+                ? s.pujaCatalogId === params.catalogId
+                : params.serviceName
+                  ? s.serviceName.toLowerCase().includes(params.serviceName!.toLowerCase())
+                  : false
+            );
+            const duration = matchingService?.durationMinutes || 60;
+            const slots = await availabilityService.getDaySlots(priest.id, requestedDate, duration);
+            priest.isAvailableOnDate = slots.some((slot) => slot.status === 'AVAILABLE');
+          } catch {
+            priest.isAvailableOnDate = false;
+          }
+        })
+      );
+    }
+
+    const ranked = rankPriests(formatted, params);
+    if (params?.page || params?.limit) {
+      const { limit, offset } = getPagination(params);
+      return ranked.slice(offset, offset + limit);
+    }
+    return ranked;
   }
 
   // Retrieve a single priest profile with configured services

@@ -27,6 +27,8 @@ export interface PriestViewModel {
   defaultEndTime?: string | null;
   createdAt: string;
   isPhoneVerified?: boolean;
+  isAvailableOnDate?: boolean;
+  matchScore?: number;
   services?: PriestServiceViewModel[];
 }
 
