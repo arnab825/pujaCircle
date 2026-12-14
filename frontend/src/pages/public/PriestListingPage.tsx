@@ -6,6 +6,9 @@ import { Address } from '@/types/address.types';
 import { useAuthStore } from '@/store/auth.store';
 import { Priest } from '@/types/priest.types';
 import { PriestCard } from '@/components/priest/PriestCard';
+import { PreferenceTextBox } from '@/components/priest/PreferenceTextBox';
+import { UnderstoodChips } from '@/components/priest/UnderstoodChips';
+import { parsePreferences, ParsedPreference } from '@/lib/parsePreferences';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -75,6 +78,12 @@ export const PriestListingPage: React.FC = () => {
   const [activeServiceName, setActiveServiceName] = useState<string>(serviceParam);
   const [activeLanguage, setActiveLanguage] = useState<string>('All');
   const [activeMinExp, setActiveMinExp] = useState<number>(0);
+  const [activeMaxPrice, setActiveMaxPrice] = useState<number | undefined>(undefined);
+  const [activeDate, setActiveDate] = useState<string | undefined>(undefined);
+  const [parsedPincode, setParsedPincode] = useState<string | undefined>(undefined);
+  const [parsedLocation, setParsedLocation] = useState<string | undefined>(undefined);
+  const [parsedPreferences, setParsedPreferences] = useState<ParsedPreference[]>([]);
+  const [hasSubmittedPreference, setHasSubmittedPreference] = useState(false);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
   // Load devotee's registered addresses on mount (or when updated)
@@ -129,12 +138,14 @@ export const PriestListingPage: React.FC = () => {
         const data = await priestApi.getPriests(
           {
             searchQuery: searchQuery || undefined,
-            pincode: effectivePincode,
-            locality: effectiveLocality || undefined,
+            pincode: parsedPincode || effectivePincode,
+            locality: parsedLocation || effectiveLocality || undefined,
             catalogId: activeCatalogId || undefined,
             serviceName: activeServiceName || undefined,
             language: activeLanguage !== 'All' ? activeLanguage : undefined,
             minExperience: activeMinExp > 0 ? activeMinExp : undefined,
+            maxPrice: activeMaxPrice,
+            date: activeDate,
           },
           { signal: controller.signal }
         );
@@ -165,7 +176,46 @@ export const PriestListingPage: React.FC = () => {
         abortControllerRef.current.abort();
       }
     };
-  }, [searchQuery, effectivePincode, activeCatalogId, activeServiceName, activeLanguage, activeMinExp]);
+  }, [searchQuery, effectivePincode, parsedPincode, parsedLocation, activeCatalogId, activeServiceName, activeLanguage, activeMinExp, activeMaxPrice, activeDate]);
+
+  const handlePreferenceSubmit = (text: string) => {
+    let detected: ParsedPreference[] = [];
+    try {
+      detected = parsePreferences(text);
+    } catch {
+      detected = [];
+    }
+    setParsedPreferences(detected);
+    setHasSubmittedPreference(true);
+
+    if (detected.length === 0) {
+      setSearchQuery(text);
+      return;
+    }
+
+    setSearchQuery('');
+    for (const pref of detected) {
+      if (pref.key === 'language') setActiveLanguage(String(pref.value));
+      if (pref.key === 'ceremony') setActiveServiceName(String(pref.value));
+      if (pref.key === 'pincode') setParsedPincode(String(pref.value));
+      if (pref.key === 'location') setParsedLocation(String(pref.value));
+      if (pref.key === 'maxPrice') setActiveMaxPrice(Number(pref.value));
+      if (pref.key === 'date') setActiveDate(String(pref.value));
+    }
+  };
+
+  const handleRemovePreference = (key: ParsedPreference['key']) => {
+    setParsedPreferences((prev) => prev.filter((p) => p.key !== key));
+    if (key === 'language') setActiveLanguage('All');
+    if (key === 'ceremony') {
+      setActiveCatalogId('');
+      setActiveServiceName('');
+    }
+    if (key === 'pincode') setParsedPincode(undefined);
+    if (key === 'location') setParsedLocation(undefined);
+    if (key === 'maxPrice') setActiveMaxPrice(undefined);
+    if (key === 'date') setActiveDate(undefined);
+  };
 
   const handleResetFilters = () => {
     setSearchQuery('');
@@ -202,6 +252,25 @@ export const PriestListingPage: React.FC = () => {
             ✓ Zero Online Advance
           </span>
         </div>
+      </div>
+
+      {/* Centered Highlighted Find Ideal Priest CTA */}
+      <div className="flex flex-col items-center gap-3 pt-1">
+        <PreferenceTextBox onSubmit={handlePreferenceSubmit} />
+        <UnderstoodChips
+          preferences={parsedPreferences}
+          onRemove={handleRemovePreference}
+        />
+        {hasSubmittedPreference && parsedPreferences.length === 0 && (
+          <div className="max-w-xl w-full rounded-xl bg-amber-50/80 border border-amber-200 px-4 py-2.5 text-center space-y-0.5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-amber-900">
+              Understood preferences
+            </p>
+            <p className="text-xs text-stone-600">
+              We couldn&apos;t identify specific filters from your description. We&apos;ll try searching using your original keywords.
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Search & Filter Control Hub */}
