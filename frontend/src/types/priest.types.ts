@@ -2,6 +2,16 @@ import { AccountStatus } from '@/types/auth.types';
 
 export type PriestApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
+export type MatchStatus = 'matched' | 'partial' | 'unmatched';
+
+export interface PriestMatchFactor {
+  key: 'location' | 'rating' | 'language' | 'experience' | 'reviews';
+  label: string;
+  score: number;
+  status: MatchStatus;
+  reason: string;
+}
+
 export interface PriestService {
   id: string;
   priestId: string;
@@ -31,6 +41,8 @@ export interface Priest {
   banReason?: string;
   rejectionReason?: string;
   experienceYears: number;
+  matchScore?: number;
+  scoreBreakdown?: PriestMatchFactor[];
   bio: string;
   languages: string[];
   serviceAreas: string[];
@@ -118,6 +130,8 @@ export interface PriestRegistrationRequest {
   phoneNumber: string;
   email?: string;
   experienceYears: number;
+  matchScore?: number;
+  scoreBreakdown?: PriestMatchFactor[];
   bio: string;
   languages: string[];
   serviceAreas: string[];

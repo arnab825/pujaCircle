@@ -29,7 +29,16 @@ export interface PriestViewModel {
   isPhoneVerified?: boolean;
   isAvailableOnDate?: boolean;
   matchScore?: number;
+  scoreBreakdown?: ScoreBreakdownItem[];
   services?: PriestServiceViewModel[];
+}
+
+export interface ScoreBreakdownItem {
+  key: 'location' | 'rating' | 'language' | 'experience' | 'reviews';
+  label: string;
+  score: number;
+  status: 'matched' | 'partial' | 'unmatched';
+  reason: string;
 }
 
 // Presentation ViewModel for priest ritual service offerings

@@ -12,6 +12,8 @@ import {
   Clock,
   Flame,
   CheckCircle2,
+  AlertCircle,
+  XCircle,
 } from "lucide-react";
 
 interface PriestCardProps {
@@ -28,6 +30,22 @@ export const PriestCard: React.FC<PriestCardProps> = ({ priest }) => {
   const activeServices = priest.services || [];
   const prices = activeServices.map((s) => s.price);
   const minPrice = prices.length > 0 ? Math.min(...prices) : 2100;
+
+  const hasValidScore =
+    typeof priest.matchScore === "number" &&
+    Number.isFinite(priest.matchScore) &&
+    priest.matchScore >= 0 &&
+    priest.matchScore <= 100;
+
+  const validBreakdown = Array.isArray(priest.scoreBreakdown)
+    ? priest.scoreBreakdown.filter(
+        (f) =>
+          f &&
+          typeof f.label === "string" &&
+          typeof f.reason === "string" &&
+          (f.status === "matched" || f.status === "partial" || f.status === "unmatched")
+      )
+    : [];
 
   const displayName = priest.displayName || priest.fullName;
   const hasReviews = Boolean(
@@ -166,8 +184,157 @@ export const PriestCard: React.FC<PriestCardProps> = ({ priest }) => {
               </div>
             )}
           </div>
+
+          {validBreakdown.length > 0 && (
+            <div className="pt-2 border-t border-amber-100/80 space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-900">
+                Why this priest matches
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {validBreakdown.map((factor) => {
+                  const statusConfig =
+                    factor.status === "matched"
+                      ? {
+                          Icon: CheckCircle2,
+                          statusText: "Matched",
+                          classes: "bg-emerald-50 border-emerald-200 text-emerald-900",
+                          iconClass: "text-emerald-700",
+                        }
+                      : factor.status === "partial"
+                        ? {
+                            Icon: AlertCircle,
+                            statusText: "Partial",
+                            classes: "bg-amber-50 border-amber-200 text-amber-900",
+                            iconClass: "text-amber-700",
+                          }
+                        : {
+                            Icon: XCircle,
+                            statusText: "Unmatched",
+                            classes: "bg-red-50 border-red-200 text-red-900",
+                            iconClass: "text-red-700",
+                          };
+                  const { Icon, statusText, classes, iconClass } = statusConfig;
+
+                  return (
+                    <span
+                      key={factor.key}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border text-[11px] ${classes}`}
+                      aria-label={`${factor.label} (${statusText}): ${factor.reason}`}
+                    >
+                      <Icon className={`h-3 w-3 shrink-0 ${iconClass}`} aria-hidden="true" />
+                      <span className="font-semibold">{factor.label}:</span>
+                      <span>{factor.reason}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </div>
+
+      {/* 2.5 Match Score & Breakdown Panel (inspired by reference) */}
+      {(hasValidScore || validBreakdown.length > 0) && (
+        <div className="flex flex-col justify-between rounded-xl border border-amber-200 bg-amber-50/40 p-3.5 md:w-56 shrink-0 space-y-3">
+          {hasValidScore && (() => {
+            const pct = Math.round(priest.matchScore!);
+            const isGreat = pct >= 75;
+            const isGood = pct >= 50;
+            const arcColor = isGreat ? '#16a34a' : isGood ? '#d97706' : '#dc2626';
+            const badgeBg = isGreat
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : isGood
+                ? 'bg-amber-50 border-amber-200 text-amber-900'
+                : 'bg-red-50 border-red-200 text-red-900';
+            const titleText = isGreat ? 'Great Match!' : isGood ? 'Good Match' : 'Partial Match';
+            const subText = isGreat
+              ? 'Matches most of your requirements.'
+              : isGood
+                ? 'Matches several of your preferences.'
+                : 'Matches some of your criteria.';
+
+            // Semi-circle arc (radius 36, circumference = PI * 36 ≈ 113.1)
+            const r = 36;
+            const halfCirc = Math.PI * r;
+            const dashOffset = halfCirc - (pct / 100) * halfCirc;
+
+            return (
+              <div className="space-y-2.5">
+                <div className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 ${badgeBg}`}>
+                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" style={{ color: arcColor }} aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold leading-tight">{titleText}</p>
+                    <p className="text-[10px] opacity-85 leading-snug">{subText}</p>
+                  </div>
+                </div>
+
+                <div className="flex flex-col items-center" aria-label={`${pct} percent match`}>
+                  <div className="relative w-24 h-14 flex items-end justify-center">
+                    <svg className="w-24 h-14" viewBox="0 0 90 50" aria-hidden="true">
+                      <path
+                        d="M 9 45 A 36 36 0 0 1 81 45"
+                        fill="none"
+                        stroke="#e7e5e4"
+                        strokeWidth="7"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M 9 45 A 36 36 0 0 1 81 45"
+                        fill="none"
+                        stroke={arcColor}
+                        strokeWidth="7"
+                        strokeLinecap="round"
+                        strokeDasharray={halfCirc}
+                        strokeDashoffset={dashOffset}
+                      />
+                    </svg>
+                    <span className="absolute bottom-0 text-lg font-extrabold text-stone-900 leading-none">
+                      {pct}%
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-semibold text-stone-500 mt-0.5">
+                    Match Score
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
+
+          {validBreakdown.length > 0 && (
+            <div className="space-y-1.5 pt-2 border-t border-amber-200/70">
+              <p className="text-[11px] font-bold text-stone-800">Match Breakdown</p>
+              <div className="space-y-1.5">
+                {validBreakdown.map((factor) => {
+                  const score = Math.min(Math.max(Math.round(factor.score ?? 0), 0), 100);
+                  const barColor =
+                    factor.status === 'matched'
+                      ? 'bg-emerald-600'
+                      : factor.status === 'partial'
+                        ? 'bg-amber-500'
+                        : 'bg-red-400';
+
+                  return (
+                    <div key={factor.key} className="flex items-center gap-2 text-[10px]">
+                      <span className="w-16 text-stone-600 font-medium truncate">
+                        {factor.label}
+                      </span>
+                      <div className="flex-1 h-1.5 rounded-full bg-stone-200 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${barColor}`}
+                          style={{ width: `${score}%` }}
+                        />
+                      </div>
+                      <span className="w-7 text-right font-semibold text-stone-700">
+                        {score}%
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 3. Right Section: Starting Dakshina & Solid Red CTA */}
       <div className="flex flex-col sm:flex-row md:flex-col justify-between md:justify-center items-stretch sm:items-center md:items-end gap-3 pt-3 md:pt-0 border-t md:border-t-0 md:border-l md:border-amber-200 md:pl-6 shrink-0 md:w-48">
