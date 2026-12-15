@@ -4,7 +4,6 @@ import { ArrowLeft, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { priestApi } from "@/api/priest.api";
 import { adminApi } from "@/api/admin.api";
 import { bookingApi } from "@/api/booking.api";
 import { Priest } from "@/types/priest.types";
@@ -47,7 +46,7 @@ export const AdminPriestDetailsPage: React.FC = () => {
       try {
         // Optimized: Uses server-side filtered booking query instead of fetching all platform bookings
         const [priestData, bookingsData] = await Promise.all([
-          priestApi.getPriestById(id),
+          adminApi.getPriestById(id),
           bookingApi.getPriestBookings(id).catch(() => []),
         ]);
 

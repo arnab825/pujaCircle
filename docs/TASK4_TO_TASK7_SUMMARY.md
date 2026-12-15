@@ -1,46 +1,76 @@
-# PujaCircle — Task 4 to Task 7 Implementation Summary
+# PujaCircle — Beginner's Guide to Tasks 4 to 7
 
-## Task 4 — Display & Manage Detected Preferences (`UnderstoodChips`)
-- **Created `frontend/src/components/priest/UnderstoodChips.tsx`:**
-  - Renders parsed preferences (`language`, `ceremony`, `pincode`, `location`, `maxPrice`, `date`) as removable pill chips with accessible `aria-label`s.
-  - Renders nothing (`null`) when no preferences are detected.
-- **Updated `frontend/src/pages/public/PriestListingPage.tsx`:**
-  - Wired `PreferenceTextBox` → `parsePreferences(text)` → `UnderstoodChips`.
-  - Removing a chip clears only its mapped filter (`activeLanguage`, `activeCatalogId`/`activeServiceName`, `parsedPincode`, `parsedLocation`, `activeMaxPrice`, `activeDate`) without clearing saved-address scoping or unrelated manual filters.
-  - Clears `searchQuery` when preferences are detected so removed chips are not secretly reapplied.
-  - Added empty-state fallback (`"Understood preferences"` / `"We couldn't identify specific filters from your description. We'll try searching using your original keywords."`) when `0` preferences are detected after submission.
-  - Preserved the `250ms` debounced `priestApi.getPriests()` effect with `AbortController` cancellation.
+This document explains **what each task does, why we built it, and how it works** in simple terms.
 
 ---
 
-## Task 5 — Stale Search Results Verification
-- Verified that `PriestListingPage.tsx` cancels any in-flight `priestApi.getPriests()` request via `AbortController` on rapid filter changes (`A → B → C`) and on unmount, and guards state updates with `if (!controller.signal.aborted)`.
+## Task 4 — Showing & Managing "Understood" Preferences (`UnderstoodChips`)
+
+### Concept
+When a devotee types a sentence like:
+> *"I need a Bengali-speaking priest for Durga Puja near Salt Lake within ₹5,000."*
+
+The parser (Task 3) pulls out `Language: Bengali`, `Ceremony: Durga Puja`, `Location: Salt Lake`, and `Maximum Budget: ₹5,000`.
+**Task 4** shows those detected items as **small removable chips** (`×`) on the page so the user can:
+1. **See** what the app understood from their sentence.
+2. **Remove** any single chip (for example, click `×` on `Location: Salt Lake`) without losing the other filters.
+3. **See a helpful message** if the app couldn't detect any specific filters—and automatically fall back to searching with their original words.
+
+### Files Changed
+- `frontend/src/components/priest/UnderstoodChips.tsx` — displays the removable chips.
+- `frontend/src/pages/public/PriestListingPage.tsx` — connects the text box, parser, chips, and empty-state message.
 
 ---
 
-## Task 6 — Smart Priest Ranking & Date Eligibility
-- **Updated `backend/src/services/priest-ranking.service.ts`:**
-  - **Mandatory Eligibility (`checkPriestEligibility`):** Enforces ceremony (`catalogId` / `serviceName`), budget (`maxPrice`), and date availability (`isAvailableOnDate === true` when `date` is supplied).
-  - **Weighted Scoring (`0`–`100`%):**
-    - Location (`30%`): `100` for exact `pincode`, `60` for `city`/`serviceAreas`, `0` otherwise
-    - Rating (`25%`): `(rating / 5) * 100`
-    - Language (`20%`): `100` if `preferredLanguage`/`language` matches, `0` otherwise
-    - Experience (`15%`): `min(experienceYears / 20, 1) * 100`
-    - Reviews (`10%`): Log-scaled saturation at 50 reviews (`min(log10(reviewCount + 1) / log10(51), 1) * 100`)
-  - **Deterministic Tie-Breaker:** Sorts by `matchScore` desc → `rating` desc → `reviewCount` desc → `id` asc.
-- **Updated `backend/src/services/priest.service.ts`:**
-  - Wired `availabilityService.getDaySlots()` in parallel when `params.date` is supplied (using the matching ceremony's `durationMinutes`, defaulting to `60`).
-  - Applied `page`/`limit` pagination **after** `rankPriests()`.
-- **Updated `backend/src/views/priest.view.ts`:**
-  - Added `isAvailableOnDate?: boolean` and `matchScore?: number` to `PriestViewModel`.
+## Task 5 — Preventing Stale Search Results
+
+### Concept
+Imagine a user clicks **Filter A**, then 50ms later clicks **Filter B**, and then **Filter C**.
+Because network requests take time, the response for **Filter A** might arrive *after* **Filter C** and accidentally overwrite the screen with old results!
+**Task 5** verifies that `PriestListingPage.tsx` uses:
+- A **250ms debounce** (waits briefly for the user to finish typing/clicking).
+- An **`AbortController`** (cancels older in-flight requests so only the **latest** request updates the page).
 
 ---
 
-## Task 7 — Display Match Scores & Breakdown on `PriestCard`
-- **Backend (`priest-ranking.service.ts` & `priest.view.ts`):**
-  - Added `ScoreBreakdownItem` (`key`, `label`, `score`, `status`: `'matched' | 'partial' | 'unmatched'`, `reason`) and `calculatePriestScoreWithBreakdown()`.
-- **Frontend Types (`frontend/src/types/priest.types.ts`):**
-  - Added `MatchStatus`, `PriestMatchFactor`, and optional `matchScore?: number` / `scoreBreakdown?: PriestMatchFactor[]` to `Priest`.
-- **Frontend UI (`frontend/src/components/priest/PriestCard.tsx`):**
-  - Added the **Match Score & Breakdown** panel with a status banner (`Great Match!` / `Good Match` / `Partial Match`), semi-circular **Match Score** gauge arc, and **Match Breakdown** horizontal progress bars, plus the compact `"Why this priest matches"` chips.
-  - Safely handles missing/invalid scores and preserves the original card layout when ranking data is absent.
+## Task 6 — Smart Priest Ranking & Date Availability
+
+### Concept
+Instead of showing priests in a random order, we rank them in **two steps**:
+
+1. **Step 1: Mandatory Eligibility (Pass / Fail)**
+   - Does the priest offer the requested **ceremony**?
+   - Is their price within the user's **maximum budget**?
+   - Are they **available on the requested date** (checking working hours, leaves/blocks, and existing bookings)?
+   - *If any answer is No, the priest is excluded.*
+
+2. **Step 2: Weighted Score (`0%` to `100%`)**
+   For every eligible priest, we calculate a match percentage using these weights:
+   - **Location (30%):** Exact pincode = `100%`, matching city/area = `60%`, otherwise `0%`.
+   - **Rating (25%):** Based on the priest's average star rating out of `5`.
+   - **Language (20%):** `100%` if they speak the requested language.
+   - **Experience (15%):** Years of experience (maxed at `20` years).
+   - **Reviews (10%):** Number of reviews (using a smooth log curve so 500 reviews doesn't unfairly crush 30 reviews).
+
+   Finally, priests are sorted from **highest `matchScore` to lowest**.
+
+### Files Changed
+- `backend/src/services/priest-ranking.service.ts` — eligibility checks, weighted scoring, and sorting.
+- `backend/src/services/priest.service.ts` — checks date availability via `AvailabilityService` and applies pagination *after* ranking.
+- `backend/src/views/priest.view.ts` — adds `matchScore` and `isAvailableOnDate` to the API response type.
+
+---
+
+## Task 7 — Showing Match Score & Reasons on `PriestCard`
+
+### Concept
+A number like `92%` is helpful, but users also want to know **why** a priest got that score.
+**Task 7** sends a `scoreBreakdown` list from the backend and displays it on each `PriestCard`:
+- A **Match Score** gauge (`Great Match!`, `Good Match`, or `Partial Match`) with a semi-circular progress arc.
+- **Match Breakdown** bars (`Location`, `Rating`, `Language`, `Experience`, `Reviews`) showing each factor's percentage.
+- **Reason chips** (`Matched`, `Partial`, `Unmatched`) explaining each factor in plain English.
+
+### Files Changed
+- `backend/src/services/priest-ranking.service.ts` & `backend/src/views/priest.view.ts` — generates `scoreBreakdown`.
+- `frontend/src/types/priest.types.ts` — adds `MatchStatus`, `PriestMatchFactor`, `matchScore`, and `scoreBreakdown`.
+- `frontend/src/components/priest/PriestCard.tsx` — renders the Match Score gauge, breakdown bars, and reason chips.
