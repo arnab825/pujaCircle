@@ -8,7 +8,7 @@ import { Priest } from '@/types/priest.types';
 import { PriestCard } from '@/components/priest/PriestCard';
 import { PreferenceTextBox } from '@/components/priest/PreferenceTextBox';
 import { UnderstoodChips } from '@/components/priest/UnderstoodChips';
-import { parsePreferences, ParsedPreference } from '@/lib/parsePreferences';
+import { parsePreferences, extractSemanticQuery, ParsedPreference } from '@/lib/parsePreferences';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -74,6 +74,7 @@ export const PriestListingPage: React.FC = () => {
 
   // Search & Filter States
   const [searchQuery, setSearchQuery] = useState(initialQuery);
+  const [semanticQuery, setSemanticQuery] = useState<string | undefined>(undefined);
   const [activeCatalogId, setActiveCatalogId] = useState<string>(catalogIdParam);
   const [activeServiceName, setActiveServiceName] = useState<string>(serviceParam);
   const [activeLanguage, setActiveLanguage] = useState<string>('All');
@@ -138,11 +139,14 @@ export const PriestListingPage: React.FC = () => {
         const data = await priestApi.getPriests(
           {
             searchQuery: searchQuery || undefined,
-            pincode: parsedPincode || effectivePincode,
-            locality: parsedLocation || effectiveLocality || undefined,
+            semanticQuery: semanticQuery || undefined,
+            pincode: parsedPincode || (parsedLocation ? undefined : effectivePincode),
+            locality: parsedLocation ? undefined : effectiveLocality || undefined,
+            serviceArea: parsedLocation || undefined,
             catalogId: activeCatalogId || undefined,
             serviceName: activeServiceName || undefined,
             language: activeLanguage !== 'All' ? activeLanguage : undefined,
+            preferredLanguage: activeLanguage !== 'All' ? activeLanguage : undefined,
             minExperience: activeMinExp > 0 ? activeMinExp : undefined,
             maxPrice: activeMaxPrice,
             date: activeDate,
@@ -176,17 +180,24 @@ export const PriestListingPage: React.FC = () => {
         abortControllerRef.current.abort();
       }
     };
-  }, [searchQuery, effectivePincode, parsedPincode, parsedLocation, activeCatalogId, activeServiceName, activeLanguage, activeMinExp, activeMaxPrice, activeDate]);
+  }, [searchQuery, semanticQuery, effectivePincode, parsedPincode, parsedLocation, activeCatalogId, activeServiceName, activeLanguage, activeMinExp, activeMaxPrice, activeDate]);
 
   const handlePreferenceSubmit = (text: string) => {
     let detected: ParsedPreference[] = [];
+    const dynamicLocations = Array.from(
+      new Set(
+        priests.flatMap((p) => [p.city, ...(p.serviceAreas || [])]).filter(Boolean) as string[]
+      )
+    );
     try {
-      detected = parsePreferences(text);
+      detected = parsePreferences(text, dynamicLocations);
     } catch {
       detected = [];
     }
     setParsedPreferences(detected);
     setHasSubmittedPreference(true);
+    const extractedSemantic = extractSemanticQuery(text);
+    setSemanticQuery(extractedSemantic || undefined);
 
     if (detected.length === 0) {
       setSearchQuery(text);
@@ -219,10 +230,17 @@ export const PriestListingPage: React.FC = () => {
 
   const handleResetFilters = () => {
     setSearchQuery('');
+    setSemanticQuery(undefined);
     setActiveCatalogId('');
     setActiveServiceName('');
     setActiveLanguage('All');
     setActiveMinExp(0);
+    setActiveMaxPrice(undefined);
+    setActiveDate(undefined);
+    setParsedPincode(undefined);
+    setParsedLocation(undefined);
+    setParsedPreferences([]);
+    setHasSubmittedPreference(false);
     setSearchParams({});
   };
 

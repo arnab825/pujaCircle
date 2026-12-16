@@ -142,12 +142,15 @@ export interface PriestRegistrationRequest {
 export interface PriestFilterParams {
   pincode?: string;
   locality?: string;
+  serviceArea?: string;
   city?: string;
   catalogId?: string;
   serviceName?: string;
   ritualSlug?: string;
   language?: string;
+  preferredLanguage?: string;
   searchQuery?: string;
+  semanticQuery?: string;
   date?: string;
   status?: PriestApprovalStatus | 'ALL';
   accountStatus?: AccountStatus | 'ALL';

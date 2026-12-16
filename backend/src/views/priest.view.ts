@@ -30,6 +30,10 @@ export interface PriestViewModel {
   isAvailableOnDate?: boolean;
   matchScore?: number;
   scoreBreakdown?: ScoreBreakdownItem[];
+  semanticRelevance?: {
+    similarity: number;
+    matchedServices: string[];
+  };
   services?: PriestServiceViewModel[];
 }
 

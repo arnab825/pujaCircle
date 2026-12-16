@@ -11,6 +11,8 @@ import {
 } from '@/schemas/priest.schema.js';
 import { cloudinaryService } from '@/services/cloudinary.service.js';
 import { availabilityService, toISTDateString, toISTTimeString } from '@/services/availability.service.js';
+import { generateQueryEmbedding } from '@/services/embedding.service.js';
+import { searchSemanticServices } from '@/services/semantic-search.service.js';
 import { rankPriests } from '@/services/priest-ranking.service.js';
 import { AppError } from '@/utils/AppError.js';
 import { PriestViewModel, PriestServiceViewModel, toPriestViewModel } from '@/views/priest.view.js';
@@ -275,6 +277,114 @@ export class PriestService {
     }
 
     const formatted = records.map((p) => this.formatPriestViewModel(p, servicesByPriest.get(p.id) || []));
+
+    if (params?.semanticQuery?.trim()) {
+      try {
+        const queryVector = await generateQueryEmbedding(params.semanticQuery);
+        const semanticMatches = await searchSemanticServices(queryVector);
+        if (semanticMatches.length > 0) {
+          const relevanceByPriest = new Map<string, { similarity: number; matchedServices: Set<string> }>();
+          for (const m of semanticMatches) {
+            const entry = relevanceByPriest.get(m.priestId) || {
+              similarity: 0,
+              matchedServices: new Set<string>(),
+            };
+            if (m.similarity > entry.similarity) entry.similarity = m.similarity;
+            entry.matchedServices.add(m.serviceName);
+            relevanceByPriest.set(m.priestId, entry);
+          }
+
+          const existingIds = new Set(formatted.map((p) => p.id));
+          const missingPriestIds = Array.from(
+            new Set(semanticMatches.map((m) => m.priestId).filter((id) => !existingIds.has(id)))
+          );
+
+          if (missingPriestIds.length > 0) {
+            const extraRecords = await db
+              .select({
+                id: priestProfiles.id,
+                userId: priestProfiles.userId,
+                fullName: users.name,
+                phoneNumber: users.phoneNumber,
+                email: users.email,
+                approvalStatus: priestProfiles.approvalStatus,
+                accountStatus: users.accountStatus,
+                banReason: users.banReason,
+                rejectionReason: priestProfiles.rejectionReason,
+                experienceYears: priestProfiles.experienceYears,
+                bio: priestProfiles.bio,
+                languages: priestProfiles.languages,
+                serviceAreas: priestProfiles.serviceAreas,
+                city: priestProfiles.city,
+                state: priestProfiles.state,
+                pincode: priestProfiles.pincode,
+                profileImageUrl: priestProfiles.profileImageUrl,
+                avatarUrl: users.avatarUrl,
+                rating: priestProfiles.rating,
+                reviewCount: priestProfiles.reviewCount,
+                defaultStartTime: priestProfiles.defaultStartTime,
+                defaultEndTime: priestProfiles.defaultEndTime,
+                createdAt: priestProfiles.createdAt,
+              })
+              .from(priestProfiles)
+              .innerJoin(users, eq(priestProfiles.userId, users.id))
+              .where(
+                and(
+                  inArray(priestProfiles.id, missingPriestIds),
+                  eq(priestProfiles.approvalStatus, 'APPROVED'),
+                  eq(users.accountStatus, 'ACTIVE')
+                )
+              );
+
+            if (extraRecords.length > 0) {
+              const extraServices = await db
+                .select({
+                  id: priestServices.id,
+                  priestId: priestServices.priestId,
+                  serviceName: priestServices.serviceName,
+                  pujaCatalogId: priestServices.pujaCatalogId,
+                  category: priestServices.category,
+                  samagriList: priestServices.samagriList,
+                  price: priestServices.price,
+                  isCustom: priestServices.isCustom,
+                  isActive: priestServices.isActive,
+                  durationMinutes: pujaCatalog.durationMinutes,
+                  createdAt: priestServices.createdAt,
+                  updatedAt: priestServices.updatedAt,
+                })
+                .from(priestServices)
+                .leftJoin(pujaCatalog, eq(priestServices.pujaCatalogId, pujaCatalog.id))
+                .where(
+                  and(inArray(priestServices.priestId, missingPriestIds), eq(priestServices.isActive, true))
+                );
+
+              const extraByPriest = new Map<string, typeof extraServices>();
+              for (const s of extraServices) {
+                const list = extraByPriest.get(s.priestId) || [];
+                list.push(s);
+                extraByPriest.set(s.priestId, list);
+              }
+
+              for (const ep of extraRecords) {
+                formatted.push(this.formatPriestViewModel(ep, extraByPriest.get(ep.id) || []));
+              }
+            }
+          }
+
+          for (const priest of formatted) {
+            const rel = relevanceByPriest.get(priest.id);
+            if (rel) {
+              priest.semanticRelevance = {
+                similarity: Number(rel.similarity.toFixed(3)),
+                matchedServices: Array.from(rel.matchedServices),
+              };
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[PriestService] Semantic search fallback to keyword search:', err instanceof Error ? err.message : err);
+      }
+    }
 
     if (params?.date) {
       const requestedDate = params.date;
