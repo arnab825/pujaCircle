@@ -24,7 +24,8 @@ export class PriestController {
   // GET /api/v1/priests/:id
   async getPriestById(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const priest = await priestService.getPriestById(req.params.id, { publicOnly: true });
+      const isAdmin = req.user?.role === 'ADMIN';
+      const priest = await priestService.getPriestById(req.params.id, { publicOnly: !isAdmin });
       if (!priest) {
         sendError(res, `Priest profile ${req.params.id} not found.`, 404);
         return;

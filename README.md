@@ -865,3 +865,24 @@ PujaCircle uses a centralized theme token system defined in `frontend/src/index.
 ## 📄 License
 
 This project is licensed under the MIT License — see the [LICENSE](./LICENSE) file for details.
+
+---
+
+## Semantic Search & Embeddings (Stage 2)
+
+PujaCircle uses **`Xenova/multilingual-e5-small`** (`384`-dimensional vectors via `@huggingface/transformers`, running locally in Node.js) and **`pgvector`** on `priest_services` to support multilingual semantic matching.
+
+### 1. Enable `pgvector` in Supabase
+Run `backend/drizzle/add_pgvector_embeddings.sql` in the Supabase SQL Editor to enable the `vector` extension and add the `embedding`, `embedding_model`, and `embedding_content_hash` columns.
+
+### 2. Generate Service Embeddings
+```powershell
+cd backend
+
+# Preview which active services will be embedded (no DB writes)
+npx tsx src/scripts/generate-service-embeddings.ts --dry-run
+
+# Generate and store embeddings (first run downloads ~120MB model)
+npx tsx src/scripts/generate-service-embeddings.ts
+```
+- Unchanged services (matching `embedding_content_hash` and `embedding_model`) are automatically skipped.

@@ -30,6 +30,7 @@ router.post('/change-password', validate(changePasswordSchema), adminController.
 // Priest Verification & Lifecycle Management
 router.get('/priests', adminController.getAllPriests);
 router.get('/priests/pending', adminController.getPendingPriests);
+router.get('/priests/:id', validate(uuidParamSchema, 'params'), adminController.getPriestById);
 router.post('/priests/:id/approve', validate(uuidParamSchema, 'params'), adminController.approvePriest);
 router.post('/priests/:id/reject', validate(uuidParamSchema, 'params'), validate(adminActionReasonSchema), adminController.rejectPriest);
 router.post('/priests/:id/ban', validate(uuidParamSchema, 'params'), validate(adminActionReasonSchema), adminController.banPriest);

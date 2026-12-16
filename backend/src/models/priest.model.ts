@@ -1,4 +1,16 @@
-import { pgTable, uuid, varchar, text, integer, numeric, timestamp, pgEnum, jsonb, boolean, time, index } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, integer, numeric, timestamp, pgEnum, jsonb, boolean, time, index, customType } from 'drizzle-orm/pg-core';
+
+const vector384 = customType<{ data: number[]; driverData: string }>({
+  dataType() {
+    return 'vector(384)';
+  },
+  toDriver(value: number[]) {
+    return `[${value.join(',')}]`;
+  },
+  fromDriver(value: string) {
+    return value.slice(1, -1).split(',').map(Number);
+  },
+});
 import { users } from './user.model.js';
 import { pujaCatalog } from './catalog.model.js';
 
@@ -41,6 +53,9 @@ export const priestServices = pgTable('priest_services', {
   samagriList: jsonb('samagri_list').$type<string[]>().default([]).notNull(),
   price: integer('price').notNull(), // INR amount in rupees (₹)
   isActive: boolean('is_active').default(true).notNull(),
+  embedding: vector384('embedding'),
+  embeddingModel: varchar('embedding_model', { length: 120 }),
+  embeddingContentHash: varchar('embedding_content_hash', { length: 64 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull().$onUpdateFn(() => new Date()),
 }, (table) => [

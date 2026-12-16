@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { sendSuccess, sendError } from '@/views/response.view.js';
 import { adminService } from '@/services/admin.service.js';
+import { priestService } from '@/services/priest.service.js';
 import { userService } from '@/services/user.service.js';
 import { getPagination } from '@/utils/pagination.js';
 
@@ -32,6 +33,19 @@ export class AdminController {
     try {
       const pendingPriests = await adminService.getPendingPriests();
       sendSuccess(res, 'Pending priest applications retrieved.', pendingPriests);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getPriestById(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const priest = await priestService.getPriestById(req.params.id, { publicOnly: false });
+      if (!priest) {
+        sendError(res, `Priest profile ${req.params.id} not found.`, 404);
+        return;
+      }
+      sendSuccess(res, `Priest profile ${req.params.id} retrieved.`, priest);
     } catch (error) {
       next(error);
     }

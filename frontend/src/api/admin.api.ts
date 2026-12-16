@@ -30,6 +30,16 @@ export const adminApi = {
     }
   },
 
+  getPriestById: async (id: string): Promise<Priest | null> => {
+    try {
+      const res = await apiClient.get(`/admin/priests/${id}`);
+      return (res as any).data || res;
+    } catch (error) {
+      logAppError('adminApi.getPriestById', error, { id });
+      return null;
+    }
+  },
+
   approvePriest: async (priestId: string): Promise<{ success: boolean; message: string }> => {
     try {
       const res = await apiClient.post(`/admin/priests/${priestId}/approve`);
