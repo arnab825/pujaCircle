@@ -53,10 +53,10 @@ class GeoService {
       return { pincode: cleanPin, locations: cached.data };
     }
 
-    // 2. Fetch from India Post API with 3.5s timeout
+    // 2. Fetch from India Post API with 8s timeout
     try {
       const response = await fetch(`https://api.postalpincode.in/pincode/${cleanPin}`, {
-        signal: AbortSignal.timeout(3500),
+        signal: AbortSignal.timeout(8000),
       });
 
       if (response.ok) {
@@ -76,6 +76,40 @@ class GeoService {
           this.lookupCache.set(cleanPin, { data: locations, timestamp: Date.now() });
 
           // Also populate district cache if available
+          const firstDistrict = locations[0]?.district;
+          if (firstDistrict && firstDistrict !== 'Unknown') {
+            this.districtCache.set(cleanPin, { data: firstDistrict.trim(), timestamp: Date.now() });
+          }
+
+          return { pincode: cleanPin, locations };
+        }
+      }
+    } catch {
+      // Fall through to secondary postal API
+    }
+
+    // 3. Fallback to Zippopotam API if India Post API times out or is unavailable
+    try {
+      const fallbackRes = await fetch(`https://api.zippopotam.us/in/${cleanPin}`, {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (fallbackRes.ok) {
+        const fallbackData: any = await fallbackRes.json();
+        if (Array.isArray(fallbackData?.places) && fallbackData.places.length > 0) {
+          const locations: PincodeLocation[] = fallbackData.places.map((pl: any) => {
+            const placeName = pl['place name'] || cleanPin;
+            return {
+              postOffice: `${placeName} Post Office`,
+              locality: placeName,
+              villageTown: placeName,
+              city: '',
+              district: '',
+              state: pl.state || 'Unknown',
+              country: fallbackData.country || 'India',
+            };
+          });
+
+          this.lookupCache.set(cleanPin, { data: locations, timestamp: Date.now() });
           const firstDistrict = locations[0]?.district;
           if (firstDistrict && firstDistrict !== 'Unknown') {
             this.districtCache.set(cleanPin, { data: firstDistrict.trim(), timestamp: Date.now() });
