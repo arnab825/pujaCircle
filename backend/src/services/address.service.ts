@@ -15,25 +15,55 @@ export class AddressService {
       .orderBy(desc(addresses.isDefault));
   }
 
-  // Add a new ceremonial address for a devotee
+  // Add a new ceremonial address for a devotee (enforces max 2 addresses unless replaceAddressId is provided)
   async createAddress(userId: string, data: CreateAddressInput): Promise<Address> {
-    if (data.isDefault) {
-      await db
-        .update(addresses)
-        .set({ isDefault: false, updatedAt: new Date() })
+    const { replaceAddressId, ...addressFields } = data;
+
+    return await db.transaction(async (tx) => {
+      const existing = await tx
+        .select({ id: addresses.id, isDefault: addresses.isDefault })
+        .from(addresses)
         .where(eq(addresses.userId, userId));
-    }
 
-    const [newAddress] = await db
-      .insert(addresses)
-      .values({
-        userId,
-        ...data,
-        locality: data.locality || data.villageTown || data.city,
-      })
-      .returning();
+      let inheritedDefault = Boolean(addressFields.isDefault);
 
-    return newAddress;
+      if (replaceAddressId) {
+        const target = existing.find((a) => a.id === replaceAddressId);
+        if (!target) {
+          throw new AppError(404, 'Address selected for replacement was not found.');
+        }
+        if (target.isDefault) {
+          inheritedDefault = true;
+        }
+        await tx
+          .delete(addresses)
+          .where(and(eq(addresses.id, replaceAddressId), eq(addresses.userId, userId)));
+      } else if (existing.length >= 2) {
+        throw new AppError(
+          400,
+          'You can save up to 2 addresses. Please select an existing address to replace.'
+        );
+      }
+
+      if (inheritedDefault) {
+        await tx
+          .update(addresses)
+          .set({ isDefault: false, updatedAt: new Date() })
+          .where(eq(addresses.userId, userId));
+      }
+
+      const [newAddress] = await tx
+        .insert(addresses)
+        .values({
+          userId,
+          ...addressFields,
+          isDefault: inheritedDefault || existing.length === 0,
+          locality: addressFields.locality || addressFields.villageTown || addressFields.city,
+        })
+        .returning();
+
+      return newAddress;
+    });
   }
 
   // Update an existing address

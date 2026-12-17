@@ -29,12 +29,11 @@ export class AddressController {
    */
   async createAddress(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const activeUserId = req.user?.id || req.body?.userId;
-      if (!activeUserId) {
+      if (!req.user) {
         sendError(res, 'Authentication required to save address.', 401);
         return;
       }
-      const address = await addressService.createAddress(activeUserId, req.body);
+      const address = await addressService.createAddress(req.user.id, req.body);
       sendSuccess(res, 'Address saved successfully.', address, 201);
     } catch (error) {
       next(error);
