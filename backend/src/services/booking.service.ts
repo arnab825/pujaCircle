@@ -124,11 +124,14 @@ export class BookingService {
     const [addr] = await db
       .select({
         id: addresses.id,
-        pincode: addresses.pincode,
+        houseNo: addresses.houseNo,
+        street: addresses.street,
         locality: addresses.locality,
         villageTown: addresses.villageTown,
         city: addresses.city,
         district: addresses.district,
+        state: addresses.state,
+        pincode: addresses.pincode,
       })
       .from(addresses)
       .where(and(eq(addresses.id, data.addressId), eq(addresses.userId, userId)))
@@ -333,6 +336,17 @@ export class BookingService {
         priestServiceId: data.priestServiceId || null,
         pujaCatalogId: resolvedPujaCatalogId || null,
         addressId: data.addressId,
+        venueAddressSnapshot: {
+          id: addr.id,
+          houseNo: addr.houseNo,
+          street: addr.street,
+          locality: addr.locality,
+          villageTown: addr.villageTown,
+          city: addr.city,
+          district: addr.district,
+          state: addr.state,
+          pincode: addr.pincode,
+        },
         serviceName,
         servicePrice,
         totalPrice,

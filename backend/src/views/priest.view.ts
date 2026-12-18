@@ -38,10 +38,10 @@ export interface PriestViewModel {
 }
 
 export interface ScoreBreakdownItem {
-  key: 'location' | 'rating' | 'language' | 'experience' | 'reviews';
+  key: 'location' | 'rating' | 'language' | 'experience' | 'reviews' | 'semantic';
   label: string;
   score: number;
-  status: 'matched' | 'partial' | 'unmatched';
+  status: 'matched' | 'partial' | 'unmatched' | 'not_specified';
   reason: string;
 }
 

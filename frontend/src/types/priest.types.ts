@@ -2,10 +2,10 @@ import { AccountStatus } from '@/types/auth.types';
 
 export type PriestApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
-export type MatchStatus = 'matched' | 'partial' | 'unmatched';
+export type MatchStatus = 'matched' | 'partial' | 'unmatched' | 'not_specified';
 
 export interface PriestMatchFactor {
-  key: 'location' | 'rating' | 'language' | 'experience' | 'reviews';
+  key: 'location' | 'rating' | 'language' | 'experience' | 'reviews' | 'semantic';
   label: string;
   score: number;
   status: MatchStatus;
@@ -43,6 +43,10 @@ export interface Priest {
   experienceYears: number;
   matchScore?: number;
   scoreBreakdown?: PriestMatchFactor[];
+  semanticRelevance?: {
+    similarity: number;
+    matchedServices: string[];
+  };
   bio: string;
   languages: string[];
   serviceAreas: string[];
@@ -132,6 +136,10 @@ export interface PriestRegistrationRequest {
   experienceYears: number;
   matchScore?: number;
   scoreBreakdown?: PriestMatchFactor[];
+  semanticRelevance?: {
+    similarity: number;
+    matchedServices: string[];
+  };
   bio: string;
   languages: string[];
   serviceAreas: string[];
@@ -140,10 +148,12 @@ export interface PriestRegistrationRequest {
 }
 
 export interface PriestFilterParams {
+  q?: string;
   pincode?: string;
   locality?: string;
   serviceArea?: string;
   city?: string;
+  selectedAddressId?: string;
   catalogId?: string;
   serviceName?: string;
   ritualSlug?: string;

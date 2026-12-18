@@ -43,7 +43,10 @@ export const PriestCard: React.FC<PriestCardProps> = ({ priest }) => {
           f &&
           typeof f.label === "string" &&
           typeof f.reason === "string" &&
-          (f.status === "matched" || f.status === "partial" || f.status === "unmatched")
+          (f.status === "matched" ||
+            f.status === "partial" ||
+            f.status === "unmatched" ||
+            f.status === "not_specified")
       )
     : [];
 
@@ -207,12 +210,19 @@ export const PriestCard: React.FC<PriestCardProps> = ({ priest }) => {
                             classes: "bg-amber-50 border-amber-200 text-amber-900",
                             iconClass: "text-amber-700",
                           }
-                        : {
-                            Icon: XCircle,
-                            statusText: "Unmatched",
-                            classes: "bg-red-50 border-red-200 text-red-900",
-                            iconClass: "text-red-700",
-                          };
+                        : factor.status === "not_specified"
+                          ? {
+                              Icon: AlertCircle,
+                              statusText: "Not Specified",
+                              classes: "bg-stone-50 border-stone-200 text-stone-600",
+                              iconClass: "text-stone-400",
+                            }
+                          : {
+                              Icon: XCircle,
+                              statusText: "Unmatched",
+                              classes: "bg-red-50 border-red-200 text-red-900",
+                              iconClass: "text-red-700",
+                            };
                   const { Icon, statusText, classes, iconClass } = statusConfig;
 
                   return (
@@ -311,7 +321,9 @@ export const PriestCard: React.FC<PriestCardProps> = ({ priest }) => {
                       ? 'bg-emerald-600'
                       : factor.status === 'partial'
                         ? 'bg-amber-500'
-                        : 'bg-red-400';
+                        : factor.status === 'not_specified'
+                          ? 'bg-stone-300'
+                          : 'bg-red-400';
 
                   return (
                     <div key={factor.key} className="flex items-center gap-2 text-[10px]">

@@ -1,4 +1,4 @@
-import { and, eq, ilike, or, gte, sql, inArray } from 'drizzle-orm';
+import { and, eq, ilike, or, sql } from 'drizzle-orm';
 import { db } from '@/db/index.js';
 import { users, priestProfiles, priestServices, priestAvailabilityExceptions, pujaCatalog, bookings } from '@/models/index.js';
 import {
@@ -10,13 +10,10 @@ import {
   PriestWorkingHoursInput,
 } from '@/schemas/priest.schema.js';
 import { cloudinaryService } from '@/services/cloudinary.service.js';
-import { availabilityService, toISTDateString, toISTTimeString } from '@/services/availability.service.js';
-import { generateQueryEmbedding } from '@/services/embedding.service.js';
-import { searchSemanticServices } from '@/services/semantic-search.service.js';
-import { rankPriests } from '@/services/priest-ranking.service.js';
+import { toISTDateString, toISTTimeString } from '@/services/availability.service.js';
+import { priestSearchService, syncServiceEmbedding } from '@/services/priest-search.service.js';
 import { AppError } from '@/utils/AppError.js';
 import { PriestViewModel, PriestServiceViewModel, toPriestViewModel } from '@/views/priest.view.js';
-import { getPagination } from '@/utils/pagination.js';
 import { stripPinPrefix } from '@/utils/format.util.js';
 import { geoService, normalizeDistrictTokens, areDistrictsEquivalent } from '@/services/geo.service.js';
 
@@ -71,349 +68,12 @@ export class PriestService {
     return resolvePriestProfileId(idOrUserId);
   }
 
-  // Search and filter approved priests for devotee catalog listings
-  async searchPriests(params?: PriestFilterParams & { page?: number; limit?: number }): Promise<PriestViewModel[]> {
-    const conditions = [];
-
-    // Filter by approval status (default: APPROVED)
-    if (params?.status && params.status !== 'ALL') {
-      conditions.push(eq(priestProfiles.approvalStatus, params.status));
-    } else if (!params?.status) {
-      conditions.push(eq(priestProfiles.approvalStatus, 'APPROVED'));
-    }
-
-    // Filter by account active status (default: ACTIVE)
-    if (params?.accountStatus && params.accountStatus !== 'ALL') {
-      conditions.push(eq(users.accountStatus, params.accountStatus));
-    } else if (!params?.accountStatus) {
-      conditions.push(eq(users.accountStatus, 'ACTIVE'));
-    }
-
-    // 1. PINCODE & Locality-based matching
-    const locationConditions: any[] = [];
-
-    if (params?.pincode && params.pincode.trim()) {
-      const cleanPin = params.pincode.trim().replace(/\D/g, '');
-      if (cleanPin.length === 6) {
-        locationConditions.push(
-          eq(priestProfiles.pincode, cleanPin),
-          sql`REPLACE(COALESCE(${priestProfiles.pincode}, ''), ' ', '') = ${cleanPin}`,
-          sql`${priestProfiles.serviceAreas}::text ILIKE ${'%' + cleanPin + '%'}`
-        );
-
-        // Fetch corresponding post office localities for this PIN from India Post / geoService
-        try {
-          const geoRes = await geoService.lookupPincode(cleanPin);
-          if (geoRes?.locations && geoRes.locations.length > 0) {
-            for (const loc of geoRes.locations) {
-              if (loc.locality && loc.locality.trim()) {
-                const cleanLoc = loc.locality.trim();
-                locationConditions.push(
-                  sql`${priestProfiles.serviceAreas}::text ILIKE ${'%' + cleanLoc + '%'}`
-                );
-              }
-            }
-          }
-        } catch {
-          // Graceful fallback if postal lookup encounters network timeout
-        }
-      }
-    }
-
-    if (params?.locality && params.locality.trim()) {
-      const cleanLoc = params.locality.trim();
-      locationConditions.push(
-        sql`${priestProfiles.serviceAreas}::text ILIKE ${'%' + cleanLoc + '%'}`
-      );
-    }
-
-    if (locationConditions.length > 0) {
-      conditions.push(or(...locationConditions)!);
-    }
-
-    // 2. City filter
-    if (params?.city && params.city.trim()) {
-      const cleanCity = params.city.trim();
-      conditions.push(ilike(priestProfiles.city, `%${cleanCity}%`));
-    }
-
-    // 3. Language filter
-    if (params?.language && params.language.trim() && params.language.toLowerCase() !== 'all') {
-      const cleanLang = params.language.trim();
-      conditions.push(sql`${priestProfiles.languages}::text ILIKE ${'%' + cleanLang + '%'}`);
-    }
-
-    // 4. Minimum Experience filter
-    if (params?.minExperience !== undefined && Number(params.minExperience) > 0) {
-      conditions.push(gte(priestProfiles.experienceYears, Number(params.minExperience)));
-    }
-
-    // 5. Ceremony / Catalog ID filter
-    if (params?.catalogId && params.catalogId.trim()) {
-      const catId = params.catalogId.trim();
-      conditions.push(
-        sql`EXISTS (
-          SELECT 1 FROM ${priestServices}
-          WHERE ${priestServices.priestId} = ${priestProfiles.id}
-            AND (
-              ${priestServices.pujaCatalogId} = ${catId}::uuid
-              OR EXISTS (
-                SELECT 1 FROM ${pujaCatalog}
-                WHERE ${pujaCatalog.id} = ${catId}::uuid
-                  AND (
-                    ${priestServices.serviceName} ILIKE ('%' || ${pujaCatalog.name} || '%')
-                    OR ${pujaCatalog.name} ILIKE ('%' || ${priestServices.serviceName} || '%')
-                  )
-              )
-            )
-            AND ${priestServices.isActive} = true
-        )`
-      );
-    }
-
-    // 6. Service Name filter
-    if (params?.serviceName && params.serviceName.trim()) {
-      const sName = params.serviceName.trim();
-      conditions.push(
-        sql`EXISTS (
-          SELECT 1 FROM ${priestServices}
-          WHERE ${priestServices.priestId} = ${priestProfiles.id}
-            AND (
-              ${priestServices.serviceName} ILIKE ${'%' + sName + '%'}
-              OR ${sName} ILIKE ('%' || ${priestServices.serviceName} || '%')
-            )
-            AND ${priestServices.isActive} = true
-        )`
-      );
-    }
-
-    // 7. General search query (priest name, bio, city, or service name)
-    if (params?.searchQuery && params.searchQuery.trim()) {
-      const rawTerm = params.searchQuery.trim();
-      const term = `%${rawTerm}%`;
-      conditions.push(
-        or(
-          ilike(users.name, term),
-          ilike(priestProfiles.bio, term),
-          ilike(priestProfiles.city, term),
-          sql`${priestProfiles.serviceAreas}::text ILIKE ${term}`,
-          sql`EXISTS (
-            SELECT 1 FROM ${priestServices}
-            WHERE ${priestServices.priestId} = ${priestProfiles.id}
-              AND (
-                ${priestServices.serviceName} ILIKE ${term}
-                OR ${rawTerm} ILIKE ('%' || ${priestServices.serviceName} || '%')
-              )
-              AND ${priestServices.isActive} = true
-          )`
-        )!
-      );
-    }
-
-    let query = db
-      .select({
-        id: priestProfiles.id,
-        userId: users.id,
-        fullName: users.name,
-        displayName: users.name,
-        phoneNumber: users.phoneNumber,
-        email: users.email,
-        approvalStatus: priestProfiles.approvalStatus,
-        accountStatus: users.accountStatus,
-        banReason: users.banReason,
-        experienceYears: priestProfiles.experienceYears,
-        bio: priestProfiles.bio,
-        languages: priestProfiles.languages,
-        serviceAreas: priestProfiles.serviceAreas,
-        city: priestProfiles.city,
-        state: priestProfiles.state,
-        pincode: priestProfiles.pincode,
-        profileImageUrl: sql<string | null>`NULLIF(${priestProfiles.profileImageUrl}, '')`,
-        avatarUrl: sql<string | null>`COALESCE(NULLIF(${users.avatarUrl}, ''), NULLIF(${priestProfiles.profileImageUrl}, ''))`,
-        rating: priestProfiles.rating,
-        reviewCount: priestProfiles.reviewCount,
-        completedPujas: sql<number>`COALESCE((
-          SELECT COUNT(*)::int
-          FROM ${bookings}
-          WHERE ${bookings.priestId} = ${priestProfiles.id}
-            AND ${bookings.status} = 'COMPLETED'
-        ), 0)`.mapWith(Number),
-        defaultStartTime: priestProfiles.defaultStartTime,
-        defaultEndTime: priestProfiles.defaultEndTime,
-        createdAt: priestProfiles.createdAt,
-      })
-      .from(priestProfiles)
-      .innerJoin(users, eq(priestProfiles.userId, users.id))
-      .where(and(...conditions));
-
-    const records = await query;
-    if (records.length === 0) return [];
-
-    const profileIds = records.map((r) => r.id);
-    const services = await db
-      .select({
-        id: priestServices.id,
-        priestId: priestServices.priestId,
-        serviceName: priestServices.serviceName,
-        pujaCatalogId: priestServices.pujaCatalogId,
-        category: priestServices.category,
-        samagriList: priestServices.samagriList,
-        price: priestServices.price,
-        isCustom: priestServices.isCustom,
-        isActive: priestServices.isActive,
-        durationMinutes: pujaCatalog.durationMinutes,
-        createdAt: priestServices.createdAt,
-        updatedAt: priestServices.updatedAt,
-      })
-      .from(priestServices)
-      .leftJoin(pujaCatalog, eq(priestServices.pujaCatalogId, pujaCatalog.id))
-      .where(and(inArray(priestServices.priestId, profileIds), eq(priestServices.isActive, true)));
-
-    const servicesByPriest = new Map<string, typeof services>();
-    for (const s of services) {
-      const list = servicesByPriest.get(s.priestId) || [];
-      list.push(s);
-      servicesByPriest.set(s.priestId, list);
-    }
-
-    const formatted = records.map((p) => this.formatPriestViewModel(p, servicesByPriest.get(p.id) || []));
-
-    if (params?.semanticQuery?.trim()) {
-      try {
-        const queryVector = await generateQueryEmbedding(params.semanticQuery);
-        const semanticMatches = await searchSemanticServices(queryVector);
-        if (semanticMatches.length > 0) {
-          const relevanceByPriest = new Map<string, { similarity: number; matchedServices: Set<string> }>();
-          for (const m of semanticMatches) {
-            const entry = relevanceByPriest.get(m.priestId) || {
-              similarity: 0,
-              matchedServices: new Set<string>(),
-            };
-            if (m.similarity > entry.similarity) entry.similarity = m.similarity;
-            entry.matchedServices.add(m.serviceName);
-            relevanceByPriest.set(m.priestId, entry);
-          }
-
-          const existingIds = new Set(formatted.map((p) => p.id));
-          const missingPriestIds = Array.from(
-            new Set(semanticMatches.map((m) => m.priestId).filter((id) => !existingIds.has(id)))
-          );
-
-          if (missingPriestIds.length > 0) {
-            const extraRecords = await db
-              .select({
-                id: priestProfiles.id,
-                userId: priestProfiles.userId,
-                fullName: users.name,
-                phoneNumber: users.phoneNumber,
-                email: users.email,
-                approvalStatus: priestProfiles.approvalStatus,
-                accountStatus: users.accountStatus,
-                banReason: users.banReason,
-                rejectionReason: priestProfiles.rejectionReason,
-                experienceYears: priestProfiles.experienceYears,
-                bio: priestProfiles.bio,
-                languages: priestProfiles.languages,
-                serviceAreas: priestProfiles.serviceAreas,
-                city: priestProfiles.city,
-                state: priestProfiles.state,
-                pincode: priestProfiles.pincode,
-                profileImageUrl: priestProfiles.profileImageUrl,
-                avatarUrl: users.avatarUrl,
-                rating: priestProfiles.rating,
-                reviewCount: priestProfiles.reviewCount,
-                defaultStartTime: priestProfiles.defaultStartTime,
-                defaultEndTime: priestProfiles.defaultEndTime,
-                createdAt: priestProfiles.createdAt,
-              })
-              .from(priestProfiles)
-              .innerJoin(users, eq(priestProfiles.userId, users.id))
-              .where(
-                and(
-                  inArray(priestProfiles.id, missingPriestIds),
-                  eq(priestProfiles.approvalStatus, 'APPROVED'),
-                  eq(users.accountStatus, 'ACTIVE')
-                )
-              );
-
-            if (extraRecords.length > 0) {
-              const extraServices = await db
-                .select({
-                  id: priestServices.id,
-                  priestId: priestServices.priestId,
-                  serviceName: priestServices.serviceName,
-                  pujaCatalogId: priestServices.pujaCatalogId,
-                  category: priestServices.category,
-                  samagriList: priestServices.samagriList,
-                  price: priestServices.price,
-                  isCustom: priestServices.isCustom,
-                  isActive: priestServices.isActive,
-                  durationMinutes: pujaCatalog.durationMinutes,
-                  createdAt: priestServices.createdAt,
-                  updatedAt: priestServices.updatedAt,
-                })
-                .from(priestServices)
-                .leftJoin(pujaCatalog, eq(priestServices.pujaCatalogId, pujaCatalog.id))
-                .where(
-                  and(inArray(priestServices.priestId, missingPriestIds), eq(priestServices.isActive, true))
-                );
-
-              const extraByPriest = new Map<string, typeof extraServices>();
-              for (const s of extraServices) {
-                const list = extraByPriest.get(s.priestId) || [];
-                list.push(s);
-                extraByPriest.set(s.priestId, list);
-              }
-
-              for (const ep of extraRecords) {
-                formatted.push(this.formatPriestViewModel(ep, extraByPriest.get(ep.id) || []));
-              }
-            }
-          }
-
-          for (const priest of formatted) {
-            const rel = relevanceByPriest.get(priest.id);
-            if (rel) {
-              priest.semanticRelevance = {
-                similarity: Number(rel.similarity.toFixed(3)),
-                matchedServices: Array.from(rel.matchedServices),
-              };
-            }
-          }
-        }
-      } catch (err) {
-        console.warn('[PriestService] Semantic search fallback to keyword search:', err instanceof Error ? err.message : err);
-      }
-    }
-
-    if (params?.date) {
-      const requestedDate = params.date;
-      await Promise.all(
-        formatted.map(async (priest) => {
-          try {
-            const matchingService = (priest.services || []).find((s) =>
-              params.catalogId
-                ? s.pujaCatalogId === params.catalogId
-                : params.serviceName
-                  ? s.serviceName.toLowerCase().includes(params.serviceName!.toLowerCase())
-                  : false
-            );
-            const duration = matchingService?.durationMinutes || 60;
-            const slots = await availabilityService.getDaySlots(priest.id, requestedDate, duration);
-            priest.isAvailableOnDate = slots.some((slot) => slot.status === 'AVAILABLE');
-          } catch {
-            priest.isAvailableOnDate = false;
-          }
-        })
-      );
-    }
-
-    const ranked = rankPriests(formatted, params);
-    if (params?.page || params?.limit) {
-      const { limit, offset } = getPagination(params);
-      return ranked.slice(offset, offset + limit);
-    }
-    return ranked;
+  // Search and filter approved priests for devotee catalog listings (delegated to PriestSearchService)
+  async searchPriests(
+    params?: PriestFilterParams & { page?: number; limit?: number; selectedAddressId?: string },
+    caller?: { userId?: string; isAdmin?: boolean }
+  ): Promise<PriestViewModel[]> {
+    return priestSearchService.searchPriests(params, caller);
   }
 
   // Retrieve a single priest profile with configured services
@@ -678,6 +338,7 @@ export class PriestService {
       })
       .returning();
 
+    await syncServiceEmbedding(record.id);
     return record;
   }
 
@@ -736,6 +397,7 @@ export class PriestService {
       .where(and(eq(priestServices.id, serviceId), eq(priestServices.priestId, profileId)))
       .returning();
 
+    await syncServiceEmbedding(updated.id);
     return updated;
   }
 
@@ -781,6 +443,7 @@ export class PriestService {
       .where(eq(priestServices.id, serviceId))
       .returning();
 
+    await syncServiceEmbedding(updated.id);
     return updated;
   }
 
@@ -851,6 +514,7 @@ export class PriestService {
       throw new AppError(404, 'Availability exception not found or access denied.');
     }
 
+    await syncServiceEmbedding(updated.id);
     return updated;
   }
 

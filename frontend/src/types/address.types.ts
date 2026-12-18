@@ -34,6 +34,7 @@ export interface CreateAddressRequest {
   state: string;
   country?: string;
   isDefault?: boolean;
+  replaceAddressId?: string;
 }
 
 export interface UpdateAddressRequest extends Partial<CreateAddressRequest> {

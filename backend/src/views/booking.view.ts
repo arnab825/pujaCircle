@@ -89,8 +89,8 @@ export function toBookingViewModel(b: any): BookingViewModel {
       startTime: b.startTime,
       endTime: b.endTime,
     },
-    venueAddressSnapshot: b.address || undefined,
-    address: b.address || undefined,
+    venueAddressSnapshot: b.venueAddressSnapshot || b.address || undefined,
+    address: b.address || b.venueAddressSnapshot || undefined,
     userName: b.user?.name,
     userPhone: b.user?.phoneNumber,
     user: b.user

@@ -48,6 +48,7 @@ export const AddressesPage: React.FC = () => {
   const [city, setCity] = useState("");
   const [houseNo, setHouseNo] = useState("");
   const [isDefault, setIsDefault] = useState(false);
+  const [replaceAddressId, setReplaceAddressId] = useState<string>("");
   const [isSaving, setIsSaving] = useState(false);
 
   const fetchAddresses = async () => {
@@ -113,12 +114,6 @@ export const AddressesPage: React.FC = () => {
   }, [pinCode, editingAddress]);
 
   const handleOpenAdd = () => {
-    if (addresses.length >= 2) {
-      toast.error(
-        "You cannot add more than 2 addresses. Please edit or delete an existing address.",
-      );
-      return;
-    }
     setEditingAddress(null);
     setPinCode("");
     setHouseNo("");
@@ -128,6 +123,12 @@ export const AddressesPage: React.FC = () => {
     setState("");
     setCity("");
     setIsDefault(addresses.length === 0);
+    if (addresses.length >= 2) {
+      const nonDefault = addresses.find((a) => !a.isDefault) || addresses[0];
+      setReplaceAddressId(nonDefault?.id || "");
+    } else {
+      setReplaceAddressId("");
+    }
     setIsModalOpen(true);
   };
 
@@ -193,6 +194,7 @@ export const AddressesPage: React.FC = () => {
             district,
             state,
             isDefault: addresses.length === 0 ? true : isDefault,
+            replaceAddressId: addresses.length >= 2 ? replaceAddressId || undefined : undefined,
           },
           user.id,
         );
@@ -493,6 +495,27 @@ export const AddressesPage: React.FC = () => {
                   className="text-xs h-10 rounded-md border-stone-300 focus:ring-amber-500 bg-white"
                 />
               </div>
+
+              {/* Replace Address Selector when max 2 addresses reached */}
+              {!editingAddress && addresses.length >= 2 && (
+                <div className="space-y-1.5 p-3 rounded-md bg-amber-50 border border-amber-300">
+                  <Label className="text-xs font-bold text-amber-950 block">
+                    Maximum 2 addresses saved — select one to replace
+                  </Label>
+                  <select
+                    value={replaceAddressId}
+                    onChange={(e) => setReplaceAddressId(e.target.value)}
+                    className="w-full h-9 px-2.5 rounded-md border border-amber-300 bg-white text-xs text-stone-800"
+                  >
+                    {addresses.map((addr) => (
+                      <option key={addr.id} value={addr.id}>
+                        {addr.houseNo}, {addr.locality || addr.city} ({addr.pincode})
+                        {addr.isDefault ? " [Default]" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               {/* Default Address Radio Option */}
               <div

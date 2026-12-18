@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { priestController } from '@/controllers/priest.controller.js';
-import { requireAuth } from '@/middlewares/auth.middleware.js';
+import { requireAuth, optionalAuth } from '@/middlewares/auth.middleware.js';
 import { requireRole, requireApprovedPriest } from '@/middlewares/role.middleware.js';
 import { validate } from '@/middlewares/validate.middleware.js';
 import { changePasswordSchema } from '@/schemas/user.schema.js';
@@ -62,8 +62,9 @@ router.delete('/:id/exceptions/:exceptionId', requireAuth, requireApprovedPriest
 // Update priest profile by ID
 router.put('/:id', requireAuth, requireApprovedPriest, validate(uuidParamSchema, 'params'), validate(updatePriestProfileSchema), priestController.updatePriestProfile);
 
-// Public priest listings
-router.get('/', validate(priestFilterParamsSchema, 'query'), priestController.searchPriests);
-router.get('/:id', validate(uuidParamSchema, 'params'), priestController.getPriestById);
+// Public priest listings (optionalAuth enables personalized saved-address location resolution)
+router.get('/understand', priestController.understandQuery);
+router.get('/', optionalAuth, validate(priestFilterParamsSchema, 'query'), priestController.searchPriests);
+router.get('/:id', optionalAuth, validate(uuidParamSchema, 'params'), priestController.getPriestById);
 
 export const priestRoutes = router;

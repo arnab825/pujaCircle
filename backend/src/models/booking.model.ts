@@ -1,8 +1,20 @@
-import { pgTable, uuid, integer, timestamp, pgEnum, text, varchar, index } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, integer, timestamp, pgEnum, text, varchar, index, jsonb } from 'drizzle-orm/pg-core';
 import { users } from './user.model.js';
 import { priestProfiles, priestServices } from './priest.model.js';
 import { addresses } from './address.model.js';
 import { pujaCatalog } from './catalog.model.js';
+
+export interface VenueAddressSnapshot {
+  id?: string;
+  houseNo: string;
+  street?: string | null;
+  locality?: string | null;
+  villageTown?: string | null;
+  city: string;
+  district: string;
+  state: string;
+  pincode: string;
+}
 
 export const bookingStatusEnum = pgEnum('booking_status', [
   'PENDING',
@@ -29,6 +41,7 @@ export const bookings = pgTable('bookings', {
   priestServiceId: uuid('priest_service_id').references(() => priestServices.id, { onDelete: 'set null' }),
   pujaCatalogId: uuid('puja_catalog_id').references(() => pujaCatalog.id, { onDelete: 'set null' }),
   addressId: uuid('address_id').references(() => addresses.id, { onDelete: 'set null' }),
+  venueAddressSnapshot: jsonb('venue_address_snapshot').$type<VenueAddressSnapshot | null>(),
   serviceName: varchar('service_name', { length: 255 }).default('Puja Ceremony').notNull(),
   servicePrice: integer('service_price').notNull(), // Stored in whole Indian Rupees (INR). e.g. ₹1001 -> 1001
   totalPrice: integer('total_price').notNull(), // Stored in whole Indian Rupees (INR). e.g. ₹1001 -> 1001

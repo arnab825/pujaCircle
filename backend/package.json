@@ -5,7 +5,7 @@
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "test": "tsx src/tests/availability.test.ts",
+    "test": "tsx src/tests/availability.test.ts && tsx src/tests/smart-search.test.ts",
     "build": "rm -rf dist && tsc && tsc-alias",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",

@@ -14,6 +14,59 @@ import { AuthUserContext } from '@/types/express.js';
  * 3. Fetches the active user profile from PostgreSQL.
  * 4. Checks account moderation status and attaches req.user context.
  */
+async function resolveUserFromRequest(req: Request): Promise<AuthUserContext | null> {
+  let token: string | undefined;
+
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    token = authHeader.split(' ')[1];
+  } else if (req.cookies && (req.cookies.access_token || req.cookies.token || req.cookies.pc_token)) {
+    token = req.cookies.access_token || req.cookies.token || req.cookies.pc_token;
+  }
+
+  if (!token) return null;
+
+  const decoded = jwt.verify(token, env.JWT_SECRET) as any;
+  const resolvedUserId: string | null = decoded?.userId || decoded?.id || decoded?.sub || null;
+  if (!resolvedUserId) return null;
+
+  const [existingUser] = await db
+    .select()
+    .from(users)
+    .where(eq(users.id, resolvedUserId))
+    .limit(1);
+
+  if (!existingUser || existingUser.accountStatus === 'BANNED') {
+    return null;
+  }
+
+  return {
+    id: existingUser.id,
+    email: existingUser.email || undefined,
+    phoneNumber: existingUser.phoneNumber,
+    name: existingUser.name,
+    role: existingUser.role,
+    accountStatus: existingUser.accountStatus,
+    avatarUrl: existingUser.avatarUrl,
+  };
+}
+
+/**
+ * [MIDDLEWARE] Optional Authentication
+ * Attaches req.user when a valid session token is present; proceeds anonymously otherwise.
+ */
+export const optionalAuth = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const userContext = await resolveUserFromRequest(req);
+    if (userContext) {
+      req.user = userContext;
+    }
+  } catch {
+    // Ignore invalid/expired tokens on public routes
+  }
+  next();
+};
+
 export const requireAuth = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     let token: string | undefined;

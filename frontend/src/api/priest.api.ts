@@ -27,7 +27,22 @@ export const priestApi = {
         throw error;
       }
       logAppError('priestApi.getPriests', error, { params });
-      return [];
+      throw error;
+    }
+  },
+
+  understandQuery: async (
+    q: string,
+    options?: { signal?: AbortSignal }
+  ): Promise<{ understoodPreferences: any[]; semanticQuery?: string }> => {
+    try {
+      const res = await apiClient.get('/priests/understand', {
+        params: { q },
+        signal: options?.signal,
+      });
+      return (res as any).data || res;
+    } catch {
+      return { understoodPreferences: [] };
     }
   },
 

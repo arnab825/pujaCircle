@@ -34,9 +34,11 @@ export const updatePriestServiceSchema = createPriestServiceSchema.partial();
 
 
 export const priestFilterParamsSchema = z.object({
+  q: z.string().trim().max(500).optional(),
   pincode: z.string().trim().regex(/^\d{6}$/, 'PIN code must be a 6-digit number').optional().or(z.literal('')),
   locality: z.string().optional(),
   city: z.string().optional(),
+  selectedAddressId: z.string().uuid('Invalid address ID format').optional().or(z.literal('')),
   catalogId: z.string().uuid('Invalid catalog ID format').optional().or(z.literal('')),
   serviceName: z.string().optional(),
   ritualSlug: z.string().optional(),
@@ -52,6 +54,8 @@ export const priestFilterParamsSchema = z.object({
   maxPrice: z.coerce.number().optional(),
   minExperience: z.coerce.number().optional(),
   minRating: z.coerce.number().optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 export const updatePriestAvailabilityExceptionSchema = z.object({
