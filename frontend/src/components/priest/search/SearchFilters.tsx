@@ -1,5 +1,5 @@
 import React from 'react';
-import { Award, Languages, MapPin, RotateCcw, Sparkles, X } from 'lucide-react';
+import { Award, Languages, MapPin, Sparkles, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SearchCopy } from '@/lib/searchCopy';
 
@@ -25,8 +25,7 @@ const EXPERIENCE_TIERS = [
 
 const QUICK_CEREMONY_TAGS = [
   'Griha Pravesh',
-  'Satyanarayan Puja',
-  'Durga Puja',
+  'Satyanarayan Katha',
   'Rudrabhishek',
   'Navagraha Shanti',
   'Ganapati Havan',
@@ -42,8 +41,6 @@ interface SearchFiltersProps {
   activeMinExp: number;
   activeMaxPrice?: number;
   activeDate?: string;
-  totalResults: number;
-  hasActiveFilters: boolean;
   onSelectCeremonyTag: (tag: string) => void;
   onClearCeremony: () => void;
   onSelectLanguage: (lang: string) => void;
@@ -51,7 +48,6 @@ interface SearchFiltersProps {
   onSelectMinExp: (yrs: number) => void;
   onChangeMaxPrice: (price?: number) => void;
   onChangeDate: (date?: string) => void;
-  onResetFilters: () => void;
 }
 
 export const SearchFilters: React.FC<SearchFiltersProps> = ({
@@ -63,8 +59,6 @@ export const SearchFilters: React.FC<SearchFiltersProps> = ({
   activeMinExp,
   activeMaxPrice,
   activeDate,
-  totalResults,
-  hasActiveFilters,
   onSelectCeremonyTag,
   onClearCeremony,
   onSelectLanguage,
@@ -72,7 +66,6 @@ export const SearchFilters: React.FC<SearchFiltersProps> = ({
   onSelectMinExp,
   onChangeMaxPrice,
   onChangeDate,
-  onResetFilters,
 }) => {
   return (
     <div className="space-y-3">
@@ -94,8 +87,8 @@ export const SearchFilters: React.FC<SearchFiltersProps> = ({
         </div>
       )}
 
-      {/* Quick Ceremony Suggestion Chips */}
-      <div className="flex items-center gap-1.5 flex-wrap">
+      {/* Popular Rituals Section */}
+      <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
         <span className="text-[11px] font-bold text-stone-500 uppercase tracking-wider mr-1">
           {copy.popularCeremonies}
         </span>
@@ -116,7 +109,7 @@ export const SearchFilters: React.FC<SearchFiltersProps> = ({
         ))}
       </div>
 
-      {/* Collapsible Filter Section (6 filters: Ceremony above + Language, Location, Experience, Budget, Date) */}
+      {/* Collapsible Filter Section */}
       {isOpen && (
         <div className="space-y-4 pt-3 border-t border-amber-200">
           <div className="space-y-2">
@@ -215,24 +208,6 @@ export const SearchFilters: React.FC<SearchFiltersProps> = ({
           </div>
         </div>
       )}
-
-      {/* Result Count & Reset Search */}
-      <div className="flex items-center justify-between pt-2 border-t border-amber-100 text-xs">
-        <span className="text-stone-700 font-semibold">
-          {totalResults} {totalResults === 1 ? copy.resultsSingular : copy.resultsPlural}
-        </span>
-
-        {hasActiveFilters && (
-          <button
-            type="button"
-            onClick={onResetFilters}
-            className="inline-flex items-center gap-1 text-red-800 hover:underline font-semibold cursor-pointer"
-          >
-            <RotateCcw className="h-3 w-3" />
-            <span>{copy.resetSearch}</span>
-          </button>
-        )}
-      </div>
     </div>
   );
 };

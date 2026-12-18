@@ -11,9 +11,11 @@ import {
 } from '@/types/priest.types';
 import { useAuthStore } from '@/store/auth.store';
 import { getUserFriendlyErrorMessage } from '@/lib/errorHandler';
-import { SearchUILanguage } from '@/lib/searchCopy';
+
+export type SearchMode = 'simple' | 'ai';
 
 export interface SearchState {
+  searchMode: SearchMode;
   inputText: string;
   nlQuery?: string;
   catalogId: string;
@@ -29,8 +31,9 @@ export interface SearchState {
 }
 
 export type SearchAction =
+  | { type: 'SET_MODE'; mode: SearchMode }
   | { type: 'SET_INPUT'; value: string }
-  | { type: 'SUBMIT_NL'; rawText: string }
+  | { type: 'SUBMIT_SEARCH'; rawText: string }
   | { type: 'SYNC_META'; meta?: PriestSearchMeta }
   | { type: 'REMOVE_CHIP'; key: UnderstoodPreferenceItem['key'] }
   | { type: 'SET_CEREMONY'; serviceName: string; catalogId?: string }
@@ -46,14 +49,44 @@ export type SearchAction =
 
 function searchReducer(state: SearchState, action: SearchAction): SearchState {
   switch (action.type) {
+    case 'SET_MODE': {
+      const preserved = state.inputText.trim();
+      if (action.mode === 'simple') {
+        return {
+          ...state,
+          searchMode: 'simple',
+          nlQuery: undefined,
+          understoodPreferences: [],
+          hasSubmittedNL: false,
+        };
+      }
+      return {
+        ...state,
+        searchMode: 'ai',
+        nlQuery: preserved || undefined,
+      };
+    }
+
     case 'SET_INPUT':
       return {
         ...state,
         inputText: action.value,
-        ...(action.value === '' ? { nlQuery: undefined, understoodPreferences: [], hasSubmittedNL: false } : {}),
+        ...(action.value === ''
+          ? { nlQuery: undefined, understoodPreferences: [], hasSubmittedNL: false }
+          : state.searchMode === 'ai'
+            ? { nlQuery: action.value }
+            : { nlQuery: undefined }),
       };
 
-    case 'SUBMIT_NL':
+    case 'SUBMIT_SEARCH': {
+      if (state.searchMode === 'simple') {
+        return {
+          ...state,
+          inputText: action.rawText,
+          nlQuery: undefined,
+          hasSubmittedNL: false,
+        };
+      }
       return {
         ...state,
         inputText: action.rawText,
@@ -68,6 +101,7 @@ function searchReducer(state: SearchState, action: SearchAction): SearchState {
         minExperience: 0,
         date: undefined,
       };
+    }
 
     case 'SYNC_META': {
       const prefs = (action.meta?.understoodPreferences || []).filter(
@@ -80,7 +114,6 @@ function searchReducer(state: SearchState, action: SearchAction): SearchState {
     }
 
     case 'REMOVE_CHIP': {
-      // Materialize remaining chips as explicit filters and clear nlQuery so removed chip stays removed
       const remaining = state.understoodPreferences.filter((p) => p.key !== action.key);
       const next: SearchState = {
         ...state,
@@ -186,6 +219,7 @@ function searchReducer(state: SearchState, action: SearchAction): SearchState {
 
     case 'RESET_ALL':
       return {
+        searchMode: state.searchMode,
         inputText: '',
         nlQuery: undefined,
         catalogId: '',
@@ -206,30 +240,25 @@ export function useUnifiedPriestSearch() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuthStore();
 
-  const [uiLang, setUiLang] = useState<SearchUILanguage>(() => {
-    const saved = localStorage.getItem('pujacircle_search_lang');
-    return saved === 'bn' ? 'bn' : 'en';
+  const [state, dispatch] = useReducer(searchReducer, undefined, () => {
+    const initialQ = searchParams.get('q');
+    const initialSearch = searchParams.get('searchQuery') || '';
+    return {
+      searchMode: initialQ ? ('ai' as SearchMode) : ('simple' as SearchMode),
+      inputText: initialQ || initialSearch,
+      nlQuery: initialQ || undefined,
+      catalogId: searchParams.get('catalogId') || '',
+      serviceName: searchParams.get('service') || '',
+      language: searchParams.get('language') || 'All',
+      minExperience: Number(searchParams.get('minExperience') || 0),
+      maxPrice: searchParams.get('maxPrice') ? Number(searchParams.get('maxPrice')) : undefined,
+      date: searchParams.get('date') || undefined,
+      tempPincode: searchParams.get('pincode') || undefined,
+      tempLocation: searchParams.get('location') || undefined,
+      understoodPreferences: [],
+      hasSubmittedNL: Boolean(initialQ),
+    };
   });
-
-  const handleSetUiLang = (lang: SearchUILanguage) => {
-    setUiLang(lang);
-    localStorage.setItem('pujacircle_search_lang', lang);
-  };
-
-  const [state, dispatch] = useReducer(searchReducer, undefined, () => ({
-    inputText: searchParams.get('searchQuery') || searchParams.get('q') || '',
-    nlQuery: searchParams.get('q') || undefined,
-    catalogId: searchParams.get('catalogId') || '',
-    serviceName: searchParams.get('service') || '',
-    language: searchParams.get('language') || 'All',
-    minExperience: Number(searchParams.get('minExperience') || 0),
-    maxPrice: searchParams.get('maxPrice') ? Number(searchParams.get('maxPrice')) : undefined,
-    date: searchParams.get('date') || undefined,
-    tempPincode: searchParams.get('pincode') || undefined,
-    tempLocation: searchParams.get('location') || undefined,
-    understoodPreferences: [],
-    hasSubmittedNL: false,
-  }));
 
   const [priests, setPriests] = useState<Priest[]>([]);
   const [searchMeta, setSearchMeta] = useState<PriestSearchMeta | undefined>(undefined);
@@ -297,10 +326,11 @@ export function useUnifiedPriestSearch() {
       setError(null);
 
       try {
+        const isAiMode = state.searchMode === 'ai';
         const result = await priestApi.searchPriests(
           {
-            q: state.nlQuery || undefined,
-            searchQuery: !state.nlQuery && state.inputText ? state.inputText : undefined,
+            q: isAiMode && state.nlQuery ? state.nlQuery : undefined,
+            searchQuery: !isAiMode && state.inputText ? state.inputText : undefined,
             pincode: state.tempPincode || (state.tempLocation ? undefined : effectiveSavedPin),
             locality: state.tempLocation ? undefined : effectiveSavedLocality,
             serviceArea: state.tempLocation || undefined,
@@ -319,7 +349,7 @@ export function useUnifiedPriestSearch() {
         if (!controller.signal.aborted) {
           setPriests(result.priests || []);
           setSearchMeta(result.meta);
-          if (state.nlQuery) {
+          if (isAiMode && state.nlQuery) {
             dispatch({ type: 'SYNC_META', meta: result.meta });
           }
         }
@@ -334,8 +364,8 @@ export function useUnifiedPriestSearch() {
       }
 
       const nextParams: Record<string, string> = {};
-      if (state.nlQuery) nextParams.q = state.nlQuery;
-      else if (state.inputText) nextParams.searchQuery = state.inputText;
+      if (state.searchMode === 'ai' && state.nlQuery) nextParams.q = state.nlQuery;
+      else if (state.searchMode === 'simple' && state.inputText) nextParams.searchQuery = state.inputText;
       if (state.catalogId) nextParams.catalogId = state.catalogId;
       if (state.serviceName) nextParams.service = state.serviceName;
       if (state.language !== 'All') nextParams.language = state.language;
@@ -354,6 +384,7 @@ export function useUnifiedPriestSearch() {
       }
     };
   }, [
+    state.searchMode,
     state.inputText,
     state.nlQuery,
     state.catalogId,
@@ -371,13 +402,7 @@ export function useUnifiedPriestSearch() {
     setSearchParams,
   ]);
 
-  const submitNaturalLanguage = (rawText: string) => {
-    dispatch({ type: 'SUBMIT_NL', rawText });
-  };
-
   return {
-    uiLang,
-    setUiLang: handleSetUiLang,
     state,
     dispatch,
     priests,
@@ -393,8 +418,7 @@ export function useUnifiedPriestSearch() {
     effectiveSavedPin,
     appliedFiltersCount,
     hasActiveFilters,
-    effectiveUnderstood: state.understoodPreferences,
-    submitNaturalLanguage,
+    submitSearch: (rawText: string) => dispatch({ type: 'SUBMIT_SEARCH', rawText }),
     retry: () => setRetryToken((t) => t + 1),
     isUserRole: user?.role === 'USER',
   };

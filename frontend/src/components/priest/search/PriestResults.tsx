@@ -14,6 +14,7 @@ interface PriestResultsProps {
   tempPincode?: string;
   tempLocation?: string;
   savedPincode?: string;
+  hasActiveFilters?: boolean;
   onRetry: () => void;
   onResetFilters: () => void;
 }
@@ -26,6 +27,7 @@ export const PriestResults: React.FC<PriestResultsProps> = ({
   tempPincode,
   tempLocation,
   savedPincode,
+  hasActiveFilters = false,
   onRetry,
   onResetFilters,
 }) => {
@@ -87,6 +89,7 @@ export const PriestResults: React.FC<PriestResultsProps> = ({
           priest={priest}
           tempPincode={tempPincode}
           tempLocation={tempLocation}
+          showMatchLabel={hasActiveFilters}
         />
       ))}
     </div>
