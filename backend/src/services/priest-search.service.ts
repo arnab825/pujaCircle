@@ -13,8 +13,14 @@ import { resolveSearchLocation, ResolvedLocation } from '@/utils/location-resolv
 import { buildServiceEmbeddingText } from '@/utils/embedding-text.js';
 import { getPagination } from '@/utils/pagination.js';
 import { PriestViewModel, toPriestViewModel } from '@/views/priest.view.js';
+import { logMemory } from '@/utils/memory-monitor.js';
 
-const EMBEDDING_MODEL = process.env.EMBEDDING_MODEL || 'intfloat/multilingual-e5-small';
+function getConfiguredModelName(): string {
+  if (process.env.EMBEDDING_PROVIDER === 'huggingface') {
+    return process.env.HF_EMBEDDING_MODEL || 'intfloat/multilingual-e5-small';
+  }
+  return process.env.EMBEDDING_MODEL || 'intfloat/multilingual-e5-small';
+}
 
 export interface PriestSearchMeta {
   total: number;
@@ -77,10 +83,11 @@ export async function syncServiceEmbedding(serviceId: string): Promise<void> {
     const text = buildServiceEmbeddingText(row.service, row.catalog);
     if (!text) return;
 
+    const modelName = getConfiguredModelName();
     const contentHash = crypto.createHash('sha256').update(text).digest('hex');
     if (
       row.service.embedding &&
-      row.service.embeddingModel === EMBEDDING_MODEL &&
+      row.service.embeddingModel === modelName &&
       row.service.embeddingContentHash === contentHash
     ) {
       return;
@@ -91,7 +98,7 @@ export async function syncServiceEmbedding(serviceId: string): Promise<void> {
       .update(priestServices)
       .set({
         embedding: vector,
-        embeddingModel: EMBEDDING_MODEL,
+        embeddingModel: modelName,
         embeddingContentHash: contentHash,
       })
       .where(eq(priestServices.id, serviceId));
@@ -411,15 +418,22 @@ export class PriestSearchService {
     const [sqlPriests, semanticMatches] = await Promise.all([
       this.fetchFormattedPriests(sqlConditions, includePrivate),
       semanticText
-        ? generateQueryEmbedding(semanticText)
-            .then((vec) => searchSemanticServices(vec))
-            .catch((err) => {
+        ? (async () => {
+            logMemory('semantic_search_before');
+            try {
+              const vec = await generateQueryEmbedding(semanticText);
+              const matches = await searchSemanticServices(vec);
+              logMemory('semantic_search_after', { matchCount: matches.length });
+              return matches;
+            } catch (err) {
               console.warn(
-                '[PriestSearchService] Semantic search fallback to SQL:',
-                err instanceof Error ? err.message : err
+                '[PriestSearchService] Semantic search degraded to SQL:',
+                err instanceof Error ? err.message : 'unavailable'
               );
+              logMemory('semantic_search_degraded');
               return [];
-            })
+            }
+          })()
         : Promise.resolve([]),
     ]);
 

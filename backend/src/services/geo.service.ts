@@ -36,6 +36,15 @@ class GeoService {
   // Dedicated cache for resolved district names
   private readonly districtCache = new Map<string, CacheEntry<string>>();
   private readonly CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+  private readonly MAX_CACHE_ENTRIES = 500;
+
+  private setBoundedCache<T>(cache: Map<string, CacheEntry<T>>, key: string, data: T): void {
+    if (cache.size >= this.MAX_CACHE_ENTRIES) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey) cache.delete(oldestKey);
+    }
+    cache.set(key, { data, timestamp: Date.now() });
+  }
 
   /**
    * Look up postal information for a 6-digit Indian PIN code.
@@ -73,12 +82,12 @@ class GeoService {
           }));
 
           // Cache result
-          this.lookupCache.set(cleanPin, { data: locations, timestamp: Date.now() });
+          this.setBoundedCache(this.lookupCache, cleanPin, locations);
 
           // Also populate district cache if available
           const firstDistrict = locations[0]?.district;
           if (firstDistrict && firstDistrict !== 'Unknown') {
-            this.districtCache.set(cleanPin, { data: firstDistrict.trim(), timestamp: Date.now() });
+            this.setBoundedCache(this.districtCache, cleanPin, firstDistrict.trim());
           }
 
           return { pincode: cleanPin, locations };
@@ -109,10 +118,10 @@ class GeoService {
             };
           });
 
-          this.lookupCache.set(cleanPin, { data: locations, timestamp: Date.now() });
+          this.setBoundedCache(this.lookupCache, cleanPin, locations);
           const firstDistrict = locations[0]?.district;
           if (firstDistrict && firstDistrict !== 'Unknown') {
-            this.districtCache.set(cleanPin, { data: firstDistrict.trim(), timestamp: Date.now() });
+            this.setBoundedCache(this.districtCache, cleanPin, firstDistrict.trim());
           }
 
           return { pincode: cleanPin, locations };
@@ -140,7 +149,7 @@ class GeoService {
     const result = await this.lookupPincode(cleanPin);
     if (result.locations.length > 0 && result.locations[0].district !== 'Unknown') {
       const district = result.locations[0].district.trim();
-      this.districtCache.set(cleanPin, { data: district, timestamp: Date.now() });
+      this.setBoundedCache(this.districtCache, cleanPin, district);
       return district;
     }
 
