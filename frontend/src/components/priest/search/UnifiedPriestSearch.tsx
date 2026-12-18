@@ -1,12 +1,17 @@
-import React, { useRef } from 'react';
-import { CheckCircle2, Flame, RotateCcw, ShieldCheck, Sparkles } from 'lucide-react';
-import { SEARCH_COPY_EN } from '@/lib/searchCopy';
-import { useUnifiedPriestSearch } from '@/hooks/useUnifiedPriestSearch';
-import { SearchInput } from '@/components/priest/search/SearchInput';
-import { SearchPreferenceChips } from '@/components/priest/search/SearchPreferenceChips';
-import { ActiveSearchLocation } from '@/components/priest/search/ActiveSearchLocation';
-import { SearchFilters } from '@/components/priest/search/SearchFilters';
-import { PriestResults } from '@/components/priest/search/PriestResults';
+import React, { useRef } from "react";
+import {
+  CheckCircle2,
+  Flame,
+  RotateCcw,
+  ShieldCheck,
+} from "lucide-react";
+import { SEARCH_COPY_EN } from "@/lib/searchCopy";
+import { useUnifiedPriestSearch } from "@/hooks/useUnifiedPriestSearch";
+import { SearchInput } from "@/components/priest/search/SearchInput";
+import { SearchPreferenceChips } from "@/components/priest/search/SearchPreferenceChips";
+import { ActiveSearchLocation } from "@/components/priest/search/ActiveSearchLocation";
+import { SearchFilters } from "@/components/priest/search/SearchFilters";
+import { PriestResults } from "@/components/priest/search/PriestResults";
 
 export const UnifiedPriestSearch: React.FC = () => {
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -18,14 +23,11 @@ export const UnifiedPriestSearch: React.FC = () => {
     searchMeta,
     isLoading,
     error,
-    isFiltersOpen,
-    setIsFiltersOpen,
     userAddresses,
     selectedAddressId,
     setSelectedAddressId,
     isLoadingAddresses,
     effectiveSavedPin,
-    appliedFiltersCount,
     hasActiveFilters,
     submitSearch,
     retry,
@@ -33,11 +35,6 @@ export const UnifiedPriestSearch: React.FC = () => {
   } = useUnifiedPriestSearch();
 
   const copy = SEARCH_COPY_EN;
-
-  const handleFocusSearch = () => {
-    searchInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    setTimeout(() => searchInputRef.current?.focus(), 200);
-  };
 
   return (
     <div className="space-y-5">
@@ -52,15 +49,6 @@ export const UnifiedPriestSearch: React.FC = () => {
               {copy.subtitle}
             </p>
           </div>
-
-          <button
-            type="button"
-            onClick={handleFocusSearch}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-red-800 hover:bg-red-900 text-white border border-amber-400/70 text-xs font-bold shadow-xs transition-colors cursor-pointer self-start sm:self-center shrink-0"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>{copy.heroCta}</span>
-          </button>
         </div>
 
         {/* Three Small Trust Indicators */}
@@ -85,18 +73,15 @@ export const UnifiedPriestSearch: React.FC = () => {
         <SearchInput
           inputRef={searchInputRef}
           searchMode={state.searchMode}
-          onChangeMode={(mode) => dispatch({ type: 'SET_MODE', mode })}
+          onChangeMode={(mode) => dispatch({ type: "SET_MODE", mode })}
           value={state.inputText}
           copy={copy}
-          onChange={(value) => dispatch({ type: 'SET_INPUT', value })}
+          onChange={(value) => dispatch({ type: "SET_INPUT", value })}
           onSubmitSearch={submitSearch}
-          onClear={() => dispatch({ type: 'SET_INPUT', value: '' })}
-          isFiltersOpen={isFiltersOpen}
-          appliedFiltersCount={appliedFiltersCount}
-          onToggleFilters={() => setIsFiltersOpen((prev) => !prev)}
+          onClear={() => dispatch({ type: "SET_INPUT", value: "" })}
         />
 
-        {state.searchMode === 'ai' && (
+        {state.searchMode === "ai" && (
           <SearchPreferenceChips
             copy={copy}
             preferences={state.understoodPreferences}
@@ -104,9 +89,9 @@ export const UnifiedPriestSearch: React.FC = () => {
             needsClarification={searchMeta?.needsClarification}
             clarificationPrompt={searchMeta?.clarificationPrompt}
             clarificationOptions={searchMeta?.clarificationOptions}
-            onRemove={(key) => dispatch({ type: 'REMOVE_CHIP', key })}
+            onRemove={(key) => dispatch({ type: "REMOVE_CHIP", key })}
             onSelectClarification={(option) =>
-              dispatch({ type: 'APPLY_CLARIFICATION', option })
+              dispatch({ type: "APPLY_CLARIFICATION", option })
             }
           />
         )}
@@ -120,39 +105,52 @@ export const UnifiedPriestSearch: React.FC = () => {
           onSelectAddress={setSelectedAddressId}
           tempPincode={state.tempPincode}
           tempLocation={state.tempLocation}
-          onSetTempLocation={(value) => dispatch({ type: 'SET_TEMP_LOCATION', value })}
-          onClearTempLocation={() => dispatch({ type: 'CLEAR_TEMP_LOCATION' })}
+          onSetTempLocation={(value) =>
+            dispatch({ type: "SET_TEMP_LOCATION", value })
+          }
+          onClearTempLocation={() => dispatch({ type: "CLEAR_TEMP_LOCATION" })}
         />
 
         <SearchFilters
           copy={copy}
-          isOpen={isFiltersOpen}
+          isOpen={false}
           activeServiceName={state.serviceName}
           activeLanguage={state.language}
-          activeLocationValue={state.tempPincode || state.tempLocation || ''}
+          activeLocationValue={state.tempPincode || state.tempLocation || ""}
           activeMinExp={state.minExperience}
           activeMaxPrice={state.maxPrice}
           activeDate={state.date}
-          onSelectCeremonyTag={(tag) => dispatch({ type: 'SET_CEREMONY', serviceName: tag })}
-          onClearCeremony={() => dispatch({ type: 'CLEAR_CEREMONY' })}
-          onSelectLanguage={(language) => dispatch({ type: 'SET_LANGUAGE', language })}
-          onChangeLocation={(value) => dispatch({ type: 'SET_TEMP_LOCATION', value })}
-          onSelectMinExp={(minExperience) => dispatch({ type: 'SET_MIN_EXP', minExperience })}
-          onChangeMaxPrice={(maxPrice) => dispatch({ type: 'SET_MAX_PRICE', maxPrice })}
-          onChangeDate={(date) => dispatch({ type: 'SET_DATE', date })}
+          onSelectCeremonyTag={(tag) =>
+            dispatch({ type: "SET_CEREMONY", serviceName: tag })
+          }
+          onClearCeremony={() => dispatch({ type: "CLEAR_CEREMONY" })}
+          onSelectLanguage={(language) =>
+            dispatch({ type: "SET_LANGUAGE", language })
+          }
+          onChangeLocation={(value) =>
+            dispatch({ type: "SET_TEMP_LOCATION", value })
+          }
+          onSelectMinExp={(minExperience) =>
+            dispatch({ type: "SET_MIN_EXP", minExperience })
+          }
+          onChangeMaxPrice={(maxPrice) =>
+            dispatch({ type: "SET_MAX_PRICE", maxPrice })
+          }
+          onChangeDate={(date) => dispatch({ type: "SET_DATE", date })}
         />
       </div>
 
       {/* Result Count Bar Above Result Cards */}
       <div className="flex items-center justify-between text-xs px-0.5">
         <span className="text-stone-700 font-semibold">
-          {priests.length} {priests.length === 1 ? copy.resultsSingular : copy.resultsPlural}
+          {priests.length}{" "}
+          {priests.length === 1 ? copy.resultsSingular : copy.resultsPlural}
         </span>
 
         {hasActiveFilters && (
           <button
             type="button"
-            onClick={() => dispatch({ type: 'RESET_ALL' })}
+            onClick={() => dispatch({ type: "RESET_ALL" })}
             className="inline-flex items-center gap-1 text-red-800 hover:underline font-semibold cursor-pointer"
           >
             <RotateCcw className="h-3 w-3" />
@@ -169,9 +167,9 @@ export const UnifiedPriestSearch: React.FC = () => {
         tempPincode={state.tempPincode}
         tempLocation={state.tempLocation}
         savedPincode={effectiveSavedPin}
-        hasActiveFilters={state.searchMode === 'ai' && hasActiveFilters}
+        hasActiveFilters={state.searchMode === "ai" && hasActiveFilters}
         onRetry={retry}
-        onResetFilters={() => dispatch({ type: 'RESET_ALL' })}
+        onResetFilters={() => dispatch({ type: "RESET_ALL" })}
       />
     </div>
   );

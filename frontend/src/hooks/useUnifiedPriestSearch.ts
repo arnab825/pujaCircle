@@ -107,9 +107,18 @@ function searchReducer(state: SearchState, action: SearchAction): SearchState {
       const prefs = (action.meta?.understoodPreferences || []).filter(
         (p) => p.key !== 'availability' && p.key !== 'homeAddress'
       );
+      const isExplicitLoc = action.meta?.locationSource === 'explicit_search';
+      const activeLoc = action.meta?.activeLocation;
       return {
         ...state,
         understoodPreferences: prefs,
+        ...(isExplicitLoc && activeLoc
+          ? {
+              tempPincode: activeLoc.pincode || undefined,
+              tempLocation:
+                !activeLoc.pincode ? activeLoc.area || activeLoc.city || undefined : undefined,
+            }
+          : {}),
       };
     }
 
@@ -265,7 +274,6 @@ export function useUnifiedPriestSearch() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retryToken, setRetryToken] = useState(0);
-  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
   const [userAddresses, setUserAddresses] = useState<Address[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string>('');
@@ -327,12 +335,13 @@ export function useUnifiedPriestSearch() {
 
       try {
         const isAiMode = state.searchMode === 'ai';
+        const useSavedFallback = !(isAiMode && state.nlQuery) && !state.tempPincode && !state.tempLocation;
         const result = await priestApi.searchPriests(
           {
             q: isAiMode && state.nlQuery ? state.nlQuery : undefined,
             searchQuery: !isAiMode && state.inputText ? state.inputText : undefined,
-            pincode: state.tempPincode || (state.tempLocation ? undefined : effectiveSavedPin),
-            locality: state.tempLocation ? undefined : effectiveSavedLocality,
+            pincode: state.tempPincode || (useSavedFallback ? effectiveSavedPin : undefined),
+            locality: useSavedFallback ? effectiveSavedLocality : undefined,
             serviceArea: state.tempLocation || undefined,
             selectedAddressId:
               !state.tempPincode && !state.tempLocation ? selectedAddressId || undefined : undefined,
@@ -409,14 +418,11 @@ export function useUnifiedPriestSearch() {
     searchMeta,
     isLoading,
     error,
-    isFiltersOpen,
-    setIsFiltersOpen,
     userAddresses,
     selectedAddressId,
     setSelectedAddressId,
     isLoadingAddresses,
     effectiveSavedPin,
-    appliedFiltersCount,
     hasActiveFilters,
     submitSearch: (rawText: string) => dispatch({ type: 'SUBMIT_SEARCH', rawText }),
     retry: () => setRetryToken((t) => t + 1),

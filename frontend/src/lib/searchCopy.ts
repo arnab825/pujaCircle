@@ -4,7 +4,6 @@ export interface SearchCopy {
   trustLineage: string;
   trustVidhi: string;
   trustZeroAdvance: string;
-  heroCta: string;
   simpleTabTitle: string;
   simpleTabSubtitle: string;
   aiTabTitle: string;
@@ -64,7 +63,6 @@ export const SEARCH_COPY_EN: SearchCopy = {
   trustLineage: '100% Lineage Verified',
   trustVidhi: 'Complete Vidhi & Samagri List',
   trustZeroAdvance: 'Zero Online Advance',
-  heroCta: 'Find Ideal Priest',
   simpleTabTitle: 'Simple Search',
   simpleTabSubtitle: 'Search by Priest Name or Ritual Name',
   aiTabTitle: 'AI Smart Priest Matching',

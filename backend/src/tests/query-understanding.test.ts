@@ -142,7 +142,19 @@ async function runQueryUnderstandingTests() {
   assert.ok(enriched.includes('Durga Pujo'));
   assert.ok(enriched.includes('দুর্গাপূজা'));
 
-  console.log('\n🎉 ALL 13 BILINGUAL QUERY UNDERSTANDING TESTS PASSED! (100% OK)');
+  // Group 8: Dynamic / unlisted locality extraction & saved-PIN override
+  console.log('✔ Test 14: Unlisted locality "Joramandir e 5000 takar modhye purohit chai." overrides saved PIN');
+  const { merged, searchIntent } = await queryUnderstandingService.resolveFilterParams({
+    q: 'Joramandir e 5000 takar modhye purohit chai.',
+    pincode: '713103',
+    locality: 'Ichlabad',
+  });
+  assert.equal(searchIntent.intent.area, 'Joramandir');
+  assert.equal(searchIntent.intent.maxBudget, 5000);
+  assert.equal(merged.locality, 'Joramandir');
+  assert.equal(merged.pincode, undefined);
+
+  console.log('\n🎉 ALL 14 BILINGUAL QUERY UNDERSTANDING TESTS PASSED! (100% OK)');
 }
 
 runQueryUnderstandingTests().catch((err) => {

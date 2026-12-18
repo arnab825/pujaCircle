@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { db } from '@/db/index.js';
-import { pujaCatalog } from '@/models/index.js';
+import { pujaCatalog, priestProfiles } from '@/models/index.js';
 import { PriestFilterParams } from '@/schemas/priest.schema.js';
 import {
   SearchIntent,
@@ -52,6 +52,36 @@ async function getActiveCatalog(): Promise<CatalogSummary[]> {
     return items;
   } catch {
     // Graceful fallback when running unit tests without a live DB connection
+    return [];
+  }
+}
+
+let serviceLocationsCache: { items: string[]; timestamp: number } | null = null;
+
+async function getKnownServiceLocations(): Promise<string[]> {
+  if (serviceLocationsCache && Date.now() - serviceLocationsCache.timestamp < CATALOG_CACHE_TTL_MS) {
+    return serviceLocationsCache.items;
+  }
+  try {
+    const rows = await db
+      .select({ city: priestProfiles.city, serviceAreas: priestProfiles.serviceAreas })
+      .from(priestProfiles)
+      .where(eq(priestProfiles.approvalStatus, 'APPROVED'));
+
+    const set = new Set<string>();
+    for (const r of rows) {
+      if (r.city?.trim()) set.add(r.city.trim());
+      if (Array.isArray(r.serviceAreas)) {
+        for (const a of r.serviceAreas) {
+          const clean = String(a).replace(/^\d{6}\s*[-–—]?\s*/, '').trim();
+          if (clean.length >= 3) set.add(clean);
+        }
+      }
+    }
+    const items = Array.from(set).sort((a, b) => b.length - a.length);
+    serviceLocationsCache = { items, timestamp: Date.now() };
+    return items;
+  } catch {
     return [];
   }
 }
@@ -261,27 +291,78 @@ export class QueryUnderstandingService {
             value: n,
           }));
         } else {
-          // Fuzzy ASCII fallback
-          const asciiWords = effectiveText.split(/[^a-z0-9]+/).filter((w) => w.length >= 5);
-          for (const loc of LOCATION_ALIASES) {
-            const target = loc.canonical.toLowerCase();
-            if (target.length < 5 || target.includes(' ')) continue;
-            const maxDist = target.length >= 8 ? 2 : 1;
-            const fuzzyWord = asciiWords.find((w) => editDistance(w, target) <= maxDist);
-            if (fuzzyWord) {
-              if (loc.type === 'area') area = loc.canonical;
-              if (loc.city) city = loc.city;
-              if (loc.district) district = loc.district;
-              state = loc.state;
-              locationStatus = 'inferred';
-              matchedPhrases.push(fuzzyWord);
-              understood.push({
-                key: 'location',
-                label: 'Location',
-                value: loc.canonical,
-                status: 'inferred',
-              });
-              break;
+          // Check dynamic priest service areas & cities from DB
+          const dynamicLocations = await getKnownServiceLocations();
+          const dynHit = dynamicLocations.find((loc) =>
+            new RegExp(`\\b${loc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(effectiveText)
+          );
+
+          if (dynHit) {
+            area = dynHit;
+            locationStatus = 'detected';
+            matchedPhrases.push(dynHit.toLowerCase());
+            understood.push({
+              key: 'location',
+              label: 'Location',
+              value: dynHit,
+              status: 'detected',
+            });
+          } else {
+            // Fuzzy ASCII fallback against known aliases
+            const asciiWords = effectiveText.split(/[^a-z0-9]+/).filter((w) => w.length >= 5);
+            let fuzzyMatched = false;
+            for (const loc of LOCATION_ALIASES) {
+              const target = loc.canonical.toLowerCase();
+              if (target.length < 5 || target.includes(' ')) continue;
+              const maxDist = target.length >= 8 ? 2 : 1;
+              const fuzzyWord = asciiWords.find((w) => editDistance(w, target) <= maxDist);
+              if (fuzzyWord) {
+                if (loc.type === 'area') area = loc.canonical;
+                if (loc.city) city = loc.city;
+                if (loc.district) district = loc.district;
+                state = loc.state;
+                locationStatus = 'inferred';
+                matchedPhrases.push(fuzzyWord);
+                understood.push({
+                  key: 'location',
+                  label: 'Location',
+                  value: loc.canonical,
+                  status: 'inferred',
+                });
+                fuzzyMatched = true;
+                break;
+              }
+            }
+
+            // Explicit locative phrase extraction (e.g., "Joramandir e 5000..." or "near Joramandir")
+            if (!fuzzyMatched) {
+              const nonPlaceTokens = new Set([
+                'puja', 'pujo', 'pujor', 'taka', 'takar', 'moddhe', 'modhye', 'purohit',
+                'priest', 'chai', 'dorkar', 'hindi', 'bengali', 'bangla', 'any', 'home',
+              ]);
+              const romanLocMatch = effectiveText.match(
+                /^([a-z][a-z\s]{2,24}?)\s+(?:e|te|er\s+kache)\b/i
+              );
+              const enLocMatch = effectiveText.match(
+                /\b(?:near|in|at|around)\s+([a-z][a-z\s]{2,24}?)(?=\s+(?:under|below|within|for|with|on|\d)|[.,!?]|$)/i
+              );
+              const candidate = (romanLocMatch?.[1] || enLocMatch?.[1] || '').trim();
+              if (
+                candidate &&
+                !nonPlaceTokens.has(candidate.toLowerCase()) &&
+                !/^\d+$/.test(candidate)
+              ) {
+                const formatted = candidate.replace(/\b\w/g, (c) => c.toUpperCase());
+                area = formatted;
+                locationStatus = 'inferred';
+                matchedPhrases.push(candidate.toLowerCase());
+                understood.push({
+                  key: 'location',
+                  label: 'Location',
+                  value: formatted,
+                  status: 'inferred',
+                });
+              }
             }
           }
         }
@@ -463,6 +544,9 @@ export class QueryUnderstandingService {
       params.preferredLanguage?.trim() ||
       (params.language && params.language.toLowerCase() !== 'all' ? params.language.trim() : undefined);
 
+    // If NL query extracted an explicit location, it MUST override any default pincode/locality
+    const hasNlLocation = Boolean(extracted.pincode || extracted.area || extracted.city);
+
     const merged: PriestFilterParams = {
       ...params,
       q: rawQuery || undefined,
@@ -475,10 +559,16 @@ export class QueryUnderstandingService {
       serviceName: params.serviceName?.trim() || extracted.ceremonyName,
       language: explicitLang || extracted.priestLanguage,
       preferredLanguage: explicitLang || extracted.priestLanguage,
-      pincode: params.pincode?.trim() || extracted.pincode,
-      locality: params.locality?.trim() || extracted.area,
-      serviceArea: params.serviceArea?.trim() || extracted.area || extracted.city,
-      city: params.city?.trim() || (!extracted.area ? extracted.city : undefined),
+      pincode: hasNlLocation ? extracted.pincode : params.pincode?.trim() || extracted.pincode,
+      locality: hasNlLocation ? extracted.area : params.locality?.trim() || extracted.area,
+      serviceArea: hasNlLocation
+        ? extracted.area || extracted.city
+        : params.serviceArea?.trim() || extracted.area || extracted.city,
+      city: hasNlLocation
+        ? !extracted.area
+          ? extracted.city
+          : undefined
+        : params.city?.trim() || (!extracted.area ? extracted.city : undefined),
       maxPrice: params.maxPrice !== undefined ? params.maxPrice : extracted.maxBudget,
       minExperience: params.minExperience !== undefined ? params.minExperience : extracted.minExperience,
       date: params.date?.trim() || extracted.preferredDate,

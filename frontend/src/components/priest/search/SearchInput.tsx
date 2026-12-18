@@ -1,5 +1,5 @@
 import React from 'react';
-import { Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { Search, Sparkles, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { SearchCopy } from '@/lib/searchCopy';
@@ -14,9 +14,6 @@ interface SearchInputProps {
   onChange: (value: string) => void;
   onSubmitSearch: (query: string) => void;
   onClear: () => void;
-  isFiltersOpen: boolean;
-  appliedFiltersCount: number;
-  onToggleFilters: () => void;
 }
 
 export const SearchInput: React.FC<SearchInputProps> = ({
@@ -28,9 +25,6 @@ export const SearchInput: React.FC<SearchInputProps> = ({
   onChange,
   onSubmitSearch,
   onClear,
-  isFiltersOpen,
-  appliedFiltersCount,
-  onToggleFilters,
 }) => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -157,28 +151,9 @@ export const SearchInput: React.FC<SearchInputProps> = ({
 
         <div className="flex items-center gap-2 shrink-0">
           <Button
-            type="button"
-            variant="outline"
-            onClick={onToggleFilters}
-            className={`h-11 text-xs gap-1.5 px-3.5 font-semibold cursor-pointer rounded-lg ${
-              isFiltersOpen || appliedFiltersCount > 0
-                ? 'border-red-800 bg-amber-50 text-red-900'
-                : 'border-amber-300 text-stone-800 hover:bg-amber-50'
-            }`}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            <span>{copy.filtersButton}</span>
-            {appliedFiltersCount > 0 && (
-              <span className="h-4 min-w-4 px-1 rounded-sm bg-red-800 text-white text-[10px] font-bold flex items-center justify-center">
-                {appliedFiltersCount}
-              </span>
-            )}
-          </Button>
-
-          <Button
             type="submit"
             disabled={!value.trim()}
-            className="h-11 px-5 text-xs sm:text-sm font-semibold bg-red-800 hover:bg-red-900 text-white rounded-lg cursor-pointer"
+            className="h-11 px-6 text-xs sm:text-sm font-semibold bg-red-800 hover:bg-red-900 text-white rounded-lg cursor-pointer"
           >
             {copy.findButton}
           </Button>
