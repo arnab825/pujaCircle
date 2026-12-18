@@ -21,7 +21,7 @@ async function runMemoryResilienceTests() {
   // 2. Lazy loading: importing embedding.service must NOT eagerly initialize ONNX
   console.log('✔ Test 2: Embedding model is NOT eagerly loaded at import/startup time');
   const initialStatus = getEmbeddingRuntimeStatus();
-  assert.equal(initialStatus.initialized, false);
+  assert.equal(initialStatus.localModelInitialized, false);
   assert.equal(initialStatus.activeInferences, 0);
   assert.equal(initialStatus.queuedInferences, 0);
   assert.ok(snap.rssMB < 120, `Expected startup RSS < 120MB without ONNX, got ${snap.rssMB}MB`);
@@ -40,7 +40,7 @@ async function runMemoryResilienceTests() {
   // 4. Empty query validation still throws before touching model
   console.log('✔ Test 4: Empty query rejected before model initialization');
   await assert.rejects(() => generateQueryEmbedding('   '), /cannot be empty/i);
-  assert.equal(getEmbeddingRuntimeStatus().initialized, false);
+  assert.equal(getEmbeddingRuntimeStatus().localModelInitialized, false);
 
   console.log('\n🎉 ALL MEMORY & MODEL RESILIENCE TESTS PASSED! (100% OK)');
 }
