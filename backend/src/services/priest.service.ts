@@ -20,13 +20,22 @@ import { geoService, normalizeDistrictTokens, areDistrictsEquivalent } from '@/s
 // Re-export district helpers for any callers relying on priest.service
 export { normalizeDistrictTokens, areDistrictsEquivalent };
 
-// In-memory cache to eliminate repetitive N+1 database lookups for priest ID resolution
+// Bounded in-memory cache to eliminate repetitive N+1 database lookups for priest ID resolution
 const profileIdCache = new Map<string, { id: string; timestamp: number }>();
 const PROFILE_CACHE_TTL_MS = 60 * 1000; // 60-second TTL
+const MAX_PROFILE_CACHE_SIZE = 500;
+
+function setBoundedProfileCache(key: string, id: string): void {
+  if (profileIdCache.size >= MAX_PROFILE_CACHE_SIZE) {
+    const oldestKey = profileIdCache.keys().next().value;
+    if (oldestKey) profileIdCache.delete(oldestKey);
+  }
+  profileIdCache.set(key, { id, timestamp: Date.now() });
+}
 
 /**
  * Resolves canonical priestProfiles.id from either a profile UUID or linked user UUID.
- * Includes in-memory TTL caching to prevent redundant database hits.
+ * Includes bounded in-memory TTL caching to prevent redundant database hits.
  */
 export async function resolvePriestProfileId(idOrUserId: string): Promise<string | null> {
   if (!idOrUserId) return null;
@@ -43,8 +52,8 @@ export async function resolvePriestProfileId(idOrUserId: string): Promise<string
     .limit(1);
 
   if (profile) {
-    profileIdCache.set(idOrUserId, { id: profile.id, timestamp: Date.now() });
-    profileIdCache.set(profile.id, { id: profile.id, timestamp: Date.now() });
+    setBoundedProfileCache(idOrUserId, profile.id);
+    setBoundedProfileCache(profile.id, profile.id);
     return profile.id;
   }
 

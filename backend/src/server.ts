@@ -1,5 +1,6 @@
 import { app } from '@/app.js';
 import { env } from '@/config/env.js';
+import { logMemory, startMemoryMonitor } from '@/utils/memory-monitor.js';
 
 /**
  * Server Bootstrap & Process Lifecycle
@@ -13,6 +14,8 @@ const server = app.listen(env.PORT, () => {
   🌿  Environment:  ${env.NODE_ENV}
   ======================================================
   `);
+  logMemory('server_startup', { env: env.NODE_ENV });
+  startMemoryMonitor();
 });
 
 const gracefulShutdown = (signal: string) => {
