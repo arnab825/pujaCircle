@@ -62,6 +62,16 @@ export class BookingController {
     }
   }
 
+  // POST /api/v1/bookings/validate-location
+  async validateLocation(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await bookingService.validateBookingLocation(req.user!.id, req.body);
+      sendSuccess(res, result.message, result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   // POST /api/v1/bookings
   async createBooking(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {

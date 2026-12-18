@@ -16,14 +16,48 @@ import { PriestViewModel, toPriestViewModel } from '@/views/priest.view.js';
 
 const EMBEDDING_MODEL = process.env.EMBEDDING_MODEL || 'intfloat/multilingual-e5-small';
 
-export interface PriestSearchResult {
-  priests: PriestViewModel[];
-  meta: {
-    total: number;
-    understoodPreferences: UnderstoodPreference[];
-    resolvedLocation: ResolvedLocation;
+export interface PriestSearchMeta {
+  total: number;
+  resultCount: number;
+  searchIntent: SearchIntent;
+  activeLocation: {
+    area?: string | null;
+    city?: string | null;
+    district?: string | null;
+    state?: string | null;
+    pincode?: string | null;
+    validated: boolean;
+  };
+  locationSource: ResolvedLocation['source'];
+  isLocationOverride: boolean;
+  appliedFilters: {
+    catalogId?: string;
+    serviceName?: string;
+    language?: string;
+    maxPrice?: number;
+    minExperience?: number;
+    date?: string;
+    pincode?: string;
+    locality?: string;
+    city?: string;
     semanticQuery?: string;
   };
+  understoodPreferences: UnderstoodPreference[];
+  resolvedLocation: ResolvedLocation;
+  semanticQuery?: string;
+  needsClarification: boolean;
+  clarificationPrompt?: string;
+  clarificationOptions?: Array<{ label: string; field: string; value: string }>;
+  emptyResultInfo?: {
+    reason: string;
+    message: string;
+    didFallbackToSavedAddress: false;
+  };
+}
+
+export interface PriestSearchResult {
+  priests: PriestViewModel[];
+  meta: PriestSearchMeta;
 }
 
 /**
@@ -76,7 +110,7 @@ export async function syncServiceEmbedding(serviceId: string): Promise<void> {
  */
 export class PriestSearchService {
   private async buildBaseConditions(
-    intent: SearchIntent,
+    intent: PriestFilterParams,
     resolvedLocation: ResolvedLocation
   ): Promise<{ baseConditions: SQL[]; filterConditions: SQL[] }> {
     const baseConditions: SQL[] = [];
@@ -143,12 +177,14 @@ export class PriestSearchService {
       filterConditions.push(ilike(priestProfiles.city, `%${activeCity.trim()}%`));
     }
 
+    // Language & minExperience are soft ranking preferences by default;
+    // only exclude in SQL when caller explicitly marks them strict.
     const activeLang = intent.preferredLanguage || intent.language;
-    if (activeLang && activeLang.trim() && activeLang.toLowerCase() !== 'all') {
+    if (intent.strictLanguage && activeLang && activeLang.trim() && activeLang.toLowerCase() !== 'all') {
       filterConditions.push(sql`${priestProfiles.languages}::text ILIKE ${'%' + activeLang.trim() + '%'}`);
     }
 
-    if (intent.minExperience !== undefined && Number(intent.minExperience) > 0) {
+    if (intent.strictExperience && intent.minExperience !== undefined && Number(intent.minExperience) > 0) {
       filterConditions.push(gte(priestProfiles.experienceYears, Number(intent.minExperience)));
     }
 
@@ -240,21 +276,69 @@ export class PriestSearchService {
     rawParams: PriestFilterParams & { page?: number; limit?: number; selectedAddressId?: string } = {},
     caller?: { userId?: string; isAdmin?: boolean }
   ): Promise<PriestSearchResult> {
-    const intent = await queryUnderstandingService.understand(rawParams);
+    const { merged, searchIntent } = await queryUnderstandingService.resolveFilterParams(rawParams);
 
     const resolvedLocation = await resolveSearchLocation({
-      explicitPincode: intent.pincode,
-      explicitArea: intent.locality || intent.serviceArea,
-      explicitCity: intent.city,
+      explicitPincode: merged.pincode,
+      explicitArea: merged.locality || merged.serviceArea,
+      explicitCity: merged.city,
       selectedAddressId: rawParams.selectedAddressId,
       userId: caller?.userId,
     });
 
+    const activeLocation = {
+      area: resolvedLocation.area ?? null,
+      city: resolvedLocation.city ?? null,
+      district: resolvedLocation.district ?? null,
+      state: resolvedLocation.state ?? null,
+      pincode: resolvedLocation.pincode ?? null,
+      validated: resolvedLocation.validated,
+    };
+
+    const appliedFilters = {
+      catalogId: merged.catalogId,
+      serviceName: merged.serviceName,
+      language: merged.preferredLanguage || merged.language,
+      maxPrice: merged.maxPrice,
+      minExperience: merged.minExperience,
+      date: merged.date,
+      pincode: merged.pincode || resolvedLocation.pincode || undefined,
+      locality: merged.locality || resolvedLocation.area || undefined,
+      city: merged.city || resolvedLocation.city || undefined,
+      semanticQuery: merged.semanticQuery,
+    };
+
+    if (searchIntent.needsClarification) {
+      return {
+        priests: [],
+        meta: {
+          total: 0,
+          resultCount: 0,
+          searchIntent,
+          activeLocation,
+          locationSource: resolvedLocation.source,
+          isLocationOverride: resolvedLocation.isOverride,
+          appliedFilters,
+          understoodPreferences: searchIntent.understoodPreferences,
+          resolvedLocation,
+          semanticQuery: merged.semanticQuery,
+          needsClarification: true,
+          clarificationPrompt: searchIntent.clarificationPrompt,
+          clarificationOptions: searchIntent.clarificationOptions,
+          emptyResultInfo: {
+            reason: 'clarification_needed',
+            message: searchIntent.clarificationPrompt || 'Please clarify your search preferences.',
+            didFallbackToSavedAddress: false,
+          },
+        },
+      };
+    }
+
     // Apply resolved saved-address location if no explicit location was supplied
-    const effectiveIntent: SearchIntent = {
-      ...intent,
-      pincode: intent.pincode || resolvedLocation.pincode || undefined,
-      locality: intent.locality || resolvedLocation.area || undefined,
+    const effectiveIntent: PriestFilterParams = {
+      ...merged,
+      pincode: merged.pincode || resolvedLocation.pincode || undefined,
+      locality: merged.locality || resolvedLocation.area || undefined,
     };
 
     const includePrivate = Boolean(caller?.isAdmin);
@@ -412,13 +496,38 @@ export class PriestSearchService {
           })()
         : ranked;
 
+    const emptyResultInfo =
+      paginated.length === 0
+        ? {
+            reason:
+              resolvedLocation.source === 'explicit_search'
+                ? 'no_priests_in_explicit_location'
+                : 'no_matching_priests',
+            message:
+              resolvedLocation.source === 'explicit_search'
+                ? `No verified priests matched your criteria in ${
+                    activeLocation.pincode || activeLocation.area || activeLocation.city
+                  }. Saved home address was not used as a fallback.`
+                : 'No verified priests matched your active filters.',
+            didFallbackToSavedAddress: false as const,
+          }
+        : undefined;
+
     return {
       priests: paginated,
       meta: {
         total,
-        understoodPreferences: effectiveIntent.understoodPreferences,
+        resultCount: paginated.length,
+        searchIntent,
+        activeLocation,
+        locationSource: resolvedLocation.source,
+        isLocationOverride: resolvedLocation.isOverride,
+        appliedFilters,
+        understoodPreferences: searchIntent.understoodPreferences,
         resolvedLocation,
         semanticQuery: effectiveIntent.semanticQuery,
+        needsClarification: false,
+        emptyResultInfo,
       },
     };
   }

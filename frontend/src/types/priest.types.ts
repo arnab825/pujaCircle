@@ -169,3 +169,40 @@ export interface PriestFilterParams {
   minExperience?: number;
   minRating?: number;
 }
+
+export interface ClarificationOption {
+  label: string;
+  field: string;
+  value: string;
+}
+
+export interface UnderstoodPreferenceItem {
+  key: 'language' | 'ceremony' | 'pincode' | 'location' | 'maxPrice' | 'minExperience' | 'date' | 'availability' | 'homeAddress';
+  label: string;
+  value: string | number | boolean;
+  status?: 'detected' | 'inferred' | 'missing';
+}
+
+export interface PriestSearchMeta {
+  total: number;
+  resultCount: number;
+  locationSource?: 'explicit_search' | 'saved_selected' | 'saved_default' | 'not_available';
+  isLocationOverride?: boolean;
+  activeLocation?: {
+    area?: string | null;
+    city?: string | null;
+    district?: string | null;
+    state?: string | null;
+    pincode?: string | null;
+    validated?: boolean;
+  };
+  understoodPreferences?: UnderstoodPreferenceItem[];
+  needsClarification?: boolean;
+  clarificationPrompt?: string;
+  clarificationOptions?: ClarificationOption[];
+  emptyResultInfo?: {
+    reason: string;
+    message: string;
+    didFallbackToSavedAddress: boolean;
+  };
+}

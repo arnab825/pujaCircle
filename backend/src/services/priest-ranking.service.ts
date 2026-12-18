@@ -29,7 +29,12 @@ export type RankedPriest<T extends RankablePriest> = T & {
 };
 
 /**
- * Checks whether a priest meets all mandatory requirements (ceremony, budget, rating, date availability).
+ * Checks whether a priest meets all MANDATORY eligibility requirements:
+ * - Requested ceremony (catalogId or serviceName)
+ * - Budget (maxPrice / minPrice)
+ * - Requested date availability (isAvailableOnDate === true when date is supplied)
+ * - Minimum rating (if specified)
+ * - Optional strict language / strict experience (only when explicitly marked mandatory)
  */
 export function checkPriestEligibility(
   priest: RankablePriest,
@@ -83,19 +88,37 @@ export function checkPriestEligibility(
     return false;
   }
 
+  // 5. Optional strict soft-preference overrides (only when user explicitly marks mandatory)
+  if (preferences.strictLanguage) {
+    const langQuery = (preferences.preferredLanguage || preferences.language || '').trim();
+    if (langQuery && langQuery.toLowerCase() !== 'all') {
+      const langs = Array.isArray(priest.languages) ? priest.languages : [];
+      if (!langs.some((l) => l.toLowerCase() === langQuery.toLowerCase())) {
+        return false;
+      }
+    }
+  }
+
+  if (preferences.strictExperience && preferences.minExperience !== undefined && Number(preferences.minExperience) > 0) {
+    const exp = Number(priest.experienceYears ?? 0);
+    if (!Number.isFinite(exp) || exp < Number(preferences.minExperience)) {
+      return false;
+    }
+  }
+
   return true;
 }
 
 /**
  * Calculates a weighted match percentage (0 to 100) and per-factor breakdown for an eligible priest.
- * Standard weights: Location (30%), Rating (25%), Language (20%), Experience (15%), Reviews (10%).
- * When semanticQuery is active: Semantic (25%), Location (25%), Rating (20%), Language (15%), Experience (10%), Reviews (5%).
+ * Canonical Weights: Location (30%), Rating (25%), Language (20%), Experience (15%), Reviews (10%).
+ * Avoids double-counting; semantic similarity is surfaced in scoreBreakdown & used as a tie-breaker.
  */
 export function calculatePriestScoreWithBreakdown(
   priest: RankablePriest,
   preferences: PriestFilterParams = {}
 ): { matchScore: number; scoreBreakdown: ScoreBreakdownItem[] } {
-  // 1. Location score
+  // 1. Location score (30%)
   let locationScore = 0;
   let locationStatus: ScoreBreakdownItem['status'] = 'not_specified';
   let locationReason = 'No location preference specified';
@@ -121,7 +144,7 @@ export function calculatePriestScoreWithBreakdown(
     locationReason = 'Outside requested area';
   }
 
-  // 2. Rating score
+  // 2. Rating score (25%)
   const rawRating = Number(priest.rating ?? 0);
   const safeRating = Number.isFinite(rawRating) ? Math.min(Math.max(rawRating, 0), 5) : 0;
   const ratingScore = Math.round((safeRating / 5) * 100);
@@ -130,7 +153,7 @@ export function calculatePriestScoreWithBreakdown(
   const ratingReason =
     safeRating > 0 ? `${safeRating.toFixed(1)}★ average rating` : 'No ratings yet';
 
-  // 3. Language score
+  // 3. Language score (20%)
   let languageScore = 0;
   let languageStatus: ScoreBreakdownItem['status'] = 'not_specified';
   const langQuery = (preferences.preferredLanguage || preferences.language || '').trim();
@@ -149,16 +172,25 @@ export function calculatePriestScoreWithBreakdown(
     languageReason = `Does not list ${langQuery}`;
   }
 
-  // 4. Experience score (saturates at 20 years)
+  // 4. Experience score (15%, saturates at 20 years; boosts if minExperience preference is met)
   const rawExp = Number(priest.experienceYears ?? 0);
   const safeExp = Number.isFinite(rawExp) ? Math.max(rawExp, 0) : 0;
   const experienceScore = Math.round(Math.min(safeExp / 20, 1) * 100);
+  const requestedMinExp = Number(preferences.minExperience ?? 0);
   const experienceStatus: ScoreBreakdownItem['status'] =
-    safeExp === 0 ? 'unmatched' : safeExp >= 3 ? 'matched' : 'partial';
+    safeExp === 0
+      ? 'unmatched'
+      : requestedMinExp > 0
+        ? safeExp >= requestedMinExp
+          ? 'matched'
+          : 'partial'
+        : safeExp >= 3
+          ? 'matched'
+          : 'partial';
   const experienceReason =
     safeExp > 0 ? `${safeExp} years of experience` : 'Experience not listed';
 
-  // 5. Reviews score (log-scaled saturation at 50 reviews)
+  // 5. Reviews score (10%, log-scaled saturation at 50 reviews)
   const rawReviews = Number(priest.reviewCount ?? 0);
   const safeReviews = Number.isFinite(rawReviews) ? Math.max(rawReviews, 0) : 0;
   const reviewScore = Math.round(
@@ -175,7 +207,13 @@ export function calculatePriestScoreWithBreakdown(
   const exactExp = Math.min(safeExp / 20, 1) * 100;
   const exactReviews = Math.min(Math.log10(safeReviews + 1) / Math.log10(51), 1) * 100;
 
-  const hasSemanticQuery = Boolean(preferences.semanticQuery?.trim());
+  const weighted =
+    locationScore * 0.30 +
+    exactRating * 0.25 +
+    languageScore * 0.20 +
+    exactExp * 0.15 +
+    exactReviews * 0.10;
+
   const breakdown: ScoreBreakdownItem[] = [
     { key: 'location', label: 'Location', score: locationScore, status: locationStatus, reason: locationReason },
     { key: 'rating', label: 'Rating', score: ratingScore, status: ratingStatus, reason: ratingReason },
@@ -184,39 +222,19 @@ export function calculatePriestScoreWithBreakdown(
     { key: 'reviews', label: 'Reviews', score: reviewScore, status: reviewStatus, reason: reviewReason },
   ];
 
-  let weighted: number;
-  if (hasSemanticQuery) {
+  if (preferences.semanticQuery?.trim()) {
     const sim = priest.semanticRelevance?.similarity ?? 0;
     const semanticScore = Math.round(Math.min(Math.max(sim, 0), 1) * 100);
     const semanticStatus: ScoreBreakdownItem['status'] =
       semanticScore >= 70 ? 'matched' : semanticScore >= 45 ? 'partial' : 'unmatched';
     const matchedNames = priest.semanticRelevance?.matchedServices?.slice(0, 2).join(', ');
-    const semanticReason = matchedNames
-      ? `Semantic match: ${matchedNames}`
-      : 'No close semantic ritual match';
-
     breakdown.unshift({
       key: 'semantic',
       label: 'Ritual Match',
       score: semanticScore,
       status: semanticStatus,
-      reason: semanticReason,
+      reason: matchedNames ? `Semantic match: ${matchedNames}` : 'No close semantic ritual match',
     });
-
-    weighted =
-      semanticScore * 0.25 +
-      locationScore * 0.25 +
-      exactRating * 0.20 +
-      languageScore * 0.15 +
-      exactExp * 0.10 +
-      exactReviews * 0.05;
-  } else {
-    weighted =
-      locationScore * 0.30 +
-      exactRating * 0.25 +
-      languageScore * 0.20 +
-      exactExp * 0.15 +
-      exactReviews * 0.10;
   }
 
   return {
@@ -254,6 +272,8 @@ export function rankPriests<T extends RankablePriest>(
     })
     .sort((a, b) => {
       if (b.matchScore !== a.matchScore) return b.matchScore - a.matchScore;
+      const semDiff = (b.semanticRelevance?.similarity ?? 0) - (a.semanticRelevance?.similarity ?? 0);
+      if (Math.abs(semDiff) > 0.001) return semDiff;
       const ratingDiff = (Number(b.rating ?? 0) || 0) - (Number(a.rating ?? 0) || 0);
       if (ratingDiff !== 0) return ratingDiff;
       const reviewDiff = (Number(b.reviewCount ?? 0) || 0) - (Number(a.reviewCount ?? 0) || 0);

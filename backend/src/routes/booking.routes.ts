@@ -4,6 +4,7 @@ import { requireAuth } from '@/middlewares/auth.middleware.js';
 import { validate } from '@/middlewares/validate.middleware.js';
 import {
   createBookingSchema,
+  validateBookingLocationSchema,
   bookingActionReasonSchema,
   ratingSchema,
   bookingQuerySchema,
@@ -18,6 +19,7 @@ const router = Router();
  */
 // Bookings are private data — require authentication on all reads
 router.get('/', requireAuth, validate(bookingQuerySchema, 'query'), bookingController.getBookings);
+router.post('/validate-location', requireAuth, validate(validateBookingLocationSchema), bookingController.validateLocation);
 router.post('/', requireAuth, validate(createBookingSchema), bookingController.createBooking);
 router.get('/:id', requireAuth, validate(uuidParamSchema, 'params'), bookingController.getBookingById);
 router.post('/:id/accept', requireAuth, validate(uuidParamSchema, 'params'), bookingController.acceptBooking);

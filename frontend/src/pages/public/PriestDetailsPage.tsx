@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import { useParams, Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuthStore } from "@/store/auth.store";
 import { priestApi } from "@/api/priest.api";
 import { addressApi } from "@/api/address.api";
@@ -22,6 +22,7 @@ import { CeremonyOfferingsList } from "@/components/booking/CeremonyOfferingsLis
 import { MuhuratSlotPicker } from "@/components/booking/MuhuratSlotPicker";
 import { BookingSummaryCard } from "@/components/booking/BookingSummaryCard";
 import { BookingConfirmationDialog } from "@/components/booking/BookingConfirmationDialog";
+import { PreBookingAddressModal } from "@/components/booking/PreBookingAddressModal";
 
 /**
  * ============================================================================
@@ -33,6 +34,9 @@ import { BookingConfirmationDialog } from "@/components/booking/BookingConfirmat
  */
 export const PriestDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  const tempPincode = searchParams.get("tempPincode") || undefined;
+  const tempLocation = searchParams.get("tempLocation") || undefined;
   const navigate = useNavigate();
   const { user, isAuthenticated } = useAuthStore();
   const bookingSectionRef = useRef<HTMLDivElement>(null);
@@ -61,6 +65,7 @@ export const PriestDetailsPage: React.FC = () => {
 
   // Booking Flow State
   const [isBookingOpen, setIsBookingOpen] = useState(false);
+  const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
   const [selectedService, setSelectedService] = useState<PriestService | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<CalculatedSlot | null>(null);
   const [selectedAddressId, setSelectedAddressId] = useState<string>("");
@@ -122,12 +127,38 @@ export const PriestDetailsPage: React.FC = () => {
     loadSlots();
   }, [id, selectedDate, selectedService?.durationMinutes]);
 
-  const handleStartBooking = () => {
+  const handleStartBooking = async () => {
     if (!isAuthenticated) {
       toast.info("Please sign in to schedule an appointment with this Priest.");
       navigate("/user/login");
       return;
     }
+
+    if (priest && (tempPincode || tempLocation)) {
+      const validation = await bookingApi.validateBookingLocation({
+        priestId: priest.id,
+        pincode: tempPincode,
+        locality: tempLocation,
+      });
+
+      if (validation.success && validation.data) {
+        const res = validation.data;
+        if (res.action === "UNSUPPORTED_LOCATION") {
+          toast.error(res.message);
+          return;
+        }
+        if (res.action === "PROCEED_WITH_SAVED" && res.matchedSavedAddressId) {
+          setSelectedAddressId(res.matchedSavedAddressId);
+          setIsBookingOpen(true);
+          return;
+        }
+        if (res.action === "ADD_ADDRESS" || res.action === "REPLACE_ADDRESS") {
+          setIsAddressModalOpen(true);
+          return;
+        }
+      }
+    }
+
     setIsBookingOpen(true);
   };
 
@@ -335,12 +366,35 @@ export const PriestDetailsPage: React.FC = () => {
         userAddresses={userAddresses}
         selectedAddressId={selectedAddressId}
         onSelectAddressId={setSelectedAddressId}
+        onRequestAddAddress={() => {
+          setIsBookingOpen(false);
+          setIsAddressModalOpen(true);
+        }}
         userNotes={userNotes}
         onChangeNotes={setUserNotes}
         isSubmitting={isSubmitting}
         onSubmit={handleSubmitBooking}
         isAddressServed={isAddressServed}
       />
+
+      {/* 4. Pre-Booking Inline Address Registration / Replacement Modal */}
+      {user && (
+        <PreBookingAddressModal
+          isOpen={isAddressModalOpen}
+          onClose={() => setIsAddressModalOpen(false)}
+          userId={user.id}
+          savedAddresses={userAddresses}
+          initialPincode={tempPincode}
+          initialLocality={tempLocation}
+          onAddressRegistered={async (newAddr) => {
+            const refreshed = await addressApi.getAddresses(user.id);
+            setUserAddresses(refreshed);
+            setSelectedAddressId(newAddr.id);
+            setIsAddressModalOpen(false);
+            setIsBookingOpen(true);
+          }}
+        />
+      )}
     </div>
   );
 };

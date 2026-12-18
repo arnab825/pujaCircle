@@ -54,6 +54,8 @@ export const priestFilterParamsSchema = z.object({
   maxPrice: z.coerce.number().optional(),
   minExperience: z.coerce.number().optional(),
   minRating: z.coerce.number().optional(),
+  strictLanguage: z.coerce.boolean().optional(),
+  strictExperience: z.coerce.boolean().optional(),
   page: z.coerce.number().int().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });

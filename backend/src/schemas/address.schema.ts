@@ -4,6 +4,7 @@ import { z } from 'zod';
 export const createAddressSchema = z.object({
   houseNo: z.string().trim().min(1, 'House/Flat number is required').max(100),
   street: z.string().trim().max(255).optional(),
+  landmark: z.string().trim().max(255).optional(),
   locality: z.string().trim().max(255).optional(),
   villageTown: z.string().trim().max(255).optional(),
   city: z.string().trim().min(1, 'City is required').max(100),
@@ -12,6 +13,7 @@ export const createAddressSchema = z.object({
   pincode: z.string().trim().regex(/^\d{6}$/, 'PIN code must be a 6-digit number'),
   isDefault: z.boolean().optional().default(false),
   replaceAddressId: z.string().uuid('Invalid address ID to replace').optional(),
+  confirmReplacement: z.boolean().optional(),
 });
 
 export const updateAddressSchema = createAddressSchema.partial();

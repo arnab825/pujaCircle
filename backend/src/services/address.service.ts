@@ -15,55 +15,71 @@ export class AddressService {
       .orderBy(desc(addresses.isDefault));
   }
 
-  // Add a new ceremonial address for a devotee (enforces max 2 addresses unless replaceAddressId is provided)
+  // Add a new ceremonial address for a devotee (enforces max 2 addresses unless replaceAddressId is provided & confirmed)
   async createAddress(userId: string, data: CreateAddressInput): Promise<Address> {
-    const { replaceAddressId, ...addressFields } = data;
+    const { replaceAddressId, confirmReplacement, landmark: _landmark, ...addressFields } = data;
 
-    return await db.transaction(async (tx) => {
-      const existing = await tx
-        .select({ id: addresses.id, isDefault: addresses.isDefault })
-        .from(addresses)
-        .where(eq(addresses.userId, userId));
+    if (replaceAddressId && confirmReplacement === false) {
+      throw new AppError(400, 'Explicit confirmation is required to replace a saved address.');
+    }
 
-      let inheritedDefault = Boolean(addressFields.isDefault);
+    try {
+      return await db.transaction(async (tx) => {
+        const existing = await tx
+          .select({ id: addresses.id, isDefault: addresses.isDefault })
+          .from(addresses)
+          .where(eq(addresses.userId, userId));
 
-      if (replaceAddressId) {
-        const target = existing.find((a) => a.id === replaceAddressId);
-        if (!target) {
-          throw new AppError(404, 'Address selected for replacement was not found.');
+        let inheritedDefault = Boolean(addressFields.isDefault);
+
+        if (replaceAddressId) {
+          const target = existing.find((a) => a.id === replaceAddressId);
+          if (!target) {
+            throw new AppError(404, 'Address selected for replacement was not found.');
+          }
+          if (target.isDefault) {
+            inheritedDefault = true;
+          }
+          await tx
+            .delete(addresses)
+            .where(and(eq(addresses.id, replaceAddressId), eq(addresses.userId, userId)));
+        } else if (existing.length >= 2) {
+          throw new AppError(
+            400,
+            'You can save up to 2 addresses. Please select an existing address to replace.'
+          );
         }
-        if (target.isDefault) {
-          inheritedDefault = true;
+
+        if (inheritedDefault) {
+          await tx
+            .update(addresses)
+            .set({ isDefault: false, updatedAt: new Date() })
+            .where(eq(addresses.userId, userId));
         }
-        await tx
-          .delete(addresses)
-          .where(and(eq(addresses.id, replaceAddressId), eq(addresses.userId, userId)));
-      } else if (existing.length >= 2) {
+
+        const [newAddress] = await tx
+          .insert(addresses)
+          .values({
+            userId,
+            ...addressFields,
+            isDefault: inheritedDefault || existing.length === 0,
+            locality: addressFields.locality || addressFields.villageTown || addressFields.city,
+          })
+          .returning();
+
+        return newAddress;
+      });
+    } catch (err: any) {
+      if (err instanceof AppError) throw err;
+      // Handle concurrent insert hitting check_max_two_addresses DB trigger
+      if (err?.code === 'P0001' || String(err?.message || '').includes('at most 2 saved addresses')) {
         throw new AppError(
-          400,
+          409,
           'You can save up to 2 addresses. Please select an existing address to replace.'
         );
       }
-
-      if (inheritedDefault) {
-        await tx
-          .update(addresses)
-          .set({ isDefault: false, updatedAt: new Date() })
-          .where(eq(addresses.userId, userId));
-      }
-
-      const [newAddress] = await tx
-        .insert(addresses)
-        .values({
-          userId,
-          ...addressFields,
-          isDefault: inheritedDefault || existing.length === 0,
-          locality: addressFields.locality || addressFields.villageTown || addressFields.city,
-        })
-        .returning();
-
-      return newAddress;
-    });
+      throw new AppError(500, 'Failed to register address. Please try again.');
+    }
   }
 
   // Update an existing address

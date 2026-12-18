@@ -12,7 +12,7 @@ import {
 import { toBookingViewModel } from '@/views/booking.view.js';
 import { priestFilterParamsSchema } from '@/schemas/priest.schema.js';
 
-function runSmartSearchTests() {
+async function runSmartSearchTests() {
   console.log('\n--- 🪔 PujaCircle Smart Priest Matching Unit Tests ---');
 
   // 1. Bengali numeral & text normalization
@@ -28,13 +28,13 @@ function runSmartSearchTests() {
     normalizeSearchText('I need a Bengali-speaking priest for Satyanarayan Puja near Salt Lake within ₹5,000'),
     ['bengali', 'salt lake']
   );
-  assert.equal(residual, 'satyanarayan puja');
+  assert.equal(residual, 'satyanarayan');
 
   const romanizedResidual = stripStructuredPhrases(
     normalizeSearchText('Salt Lake er kache 3000 takar moddhe Griha Pravesh pujo'),
     ['salt lake']
   );
-  assert.equal(romanizedResidual, 'griha pravesh pujo');
+  assert.equal(romanizedResidual, 'griha pravesh');
 
   // 3. Schema validation for unified search params
   console.log('✔ Test 3: priestFilterParamsSchema validates unified query params');
@@ -112,7 +112,51 @@ function runSmartSearchTests() {
   const semFactor = semanticScored.scoreBreakdown.find((f) => f.key === 'semantic');
   assert.equal(semFactor?.status, 'matched');
   assert.equal(semFactor?.score, 90);
-  assert.ok(semanticScored.matchScore >= 85);
+  // Canonical 30/25/20/15/10 weights remain consistent even when semanticQuery is present
+  assert.ok(semanticScored.matchScore >= 80 && semanticScored.matchScore <= 100);
+
+  // 5b. Verify soft language/experience preferences do not exclude priests unless strict
+  console.log('✔ Test 5b: Soft preferences rank rather than exclude unless strict');
+  const nonBengaliPriest: RankablePriest = {
+    ...samplePriest,
+    id: 'p-non-bn',
+    languages: ['Hindi'],
+    experienceYears: 2,
+  };
+  assert.equal(
+    checkPriestEligibility(nonBengaliPriest, { language: 'Bengali', minExperience: 5 }),
+    true
+  );
+  assert.equal(
+    checkPriestEligibility(nonBengaliPriest, {
+      language: 'Bengali',
+      strictLanguage: true,
+    }),
+    false
+  );
+  assert.equal(
+    checkPriestEligibility(nonBengaliPriest, {
+      minExperience: 5,
+      strictExperience: true,
+    }),
+    false
+  );
+
+  // 5c. Verify LocationResolver explicit_search priority & geo validation
+  console.log('✔ Test 5c: resolveSearchLocation validates explicit location & never falls back');
+  const { resolveSearchLocation } = await import('@/utils/location-resolver.js');
+  const explicitArea = await resolveSearchLocation({ explicitArea: 'Salt Lake' });
+  assert.equal(explicitArea.source, 'explicit_search');
+  assert.equal(explicitArea.area, 'Salt Lake');
+  assert.equal(explicitArea.validated, true);
+  assert.equal(explicitArea.isOverride, false);
+
+  const unknownArea = await resolveSearchLocation({ explicitArea: 'Atlantis' });
+  assert.equal(unknownArea.source, 'explicit_search');
+  assert.equal(unknownArea.validated, false);
+
+  const noLoc = await resolveSearchLocation({});
+  assert.equal(noLoc.source, 'not_available');
 
   // 6. Deterministic ranking order
   console.log('✔ Test 6: rankPriests sorts descending by matchScore');
@@ -160,4 +204,7 @@ function runSmartSearchTests() {
   console.log('\n🎉 ALL SMART SEARCH & SNAPSHOT TESTS PASSED SUCCESSFULLY! (100% OK)');
 }
 
-runSmartSearchTests();
+runSmartSearchTests().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

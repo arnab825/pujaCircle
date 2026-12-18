@@ -18,6 +18,8 @@ import {
 
 interface PriestCardProps {
   priest: Priest;
+  tempPincode?: string;
+  tempLocation?: string;
 }
 
 /**
@@ -26,7 +28,7 @@ interface PriestCardProps {
  * hairline amber borders, golden avatar ring, solid vermilion & saffron pills,
  * and responsive card lift & button tap feedback.
  */
-export const PriestCard: React.FC<PriestCardProps> = ({ priest }) => {
+export const PriestCard: React.FC<PriestCardProps> = ({ priest, tempPincode, tempLocation }) => {
   const activeServices = priest.services || [];
   const prices = activeServices.map((s) => s.price);
   const minPrice = prices.length > 0 ? Math.min(...prices) : 2100;
@@ -71,7 +73,11 @@ export const PriestCard: React.FC<PriestCardProps> = ({ priest }) => {
           .join(", ")
       : priest.city;
 
-  const priestDetailUrl = `/priests/${priest.id}`;
+  const detailParams = new URLSearchParams();
+  if (tempPincode) detailParams.set('tempPincode', tempPincode);
+  if (tempLocation) detailParams.set('tempLocation', tempLocation);
+  const detailQs = detailParams.toString();
+  const priestDetailUrl = detailQs ? `/priests/${priest.id}?${detailQs}` : `/priests/${priest.id}`;
 
   return (
     <div className="w-full bg-white border-2 border-amber-200 hover:border-amber-400 rounded-xl shadow-xs transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-xl overflow-hidden flex flex-col md:flex-row items-stretch justify-between p-3.5 sm:p-6 gap-3.5 sm:gap-5 group">

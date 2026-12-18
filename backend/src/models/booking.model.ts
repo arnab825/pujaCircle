@@ -6,8 +6,10 @@ import { pujaCatalog } from './catalog.model.js';
 
 export interface VenueAddressSnapshot {
   id?: string;
+  completeAddress?: string;
   houseNo: string;
   street?: string | null;
+  landmark?: string | null;
   locality?: string | null;
   villageTown?: string | null;
   city: string;

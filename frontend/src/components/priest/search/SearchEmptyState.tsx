@@ -2,8 +2,10 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { Search, MapPin, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { SearchCopy } from '@/lib/searchCopy';
 
 interface SearchEmptyStateProps {
+  copy: SearchCopy;
   tempPincode?: string;
   tempLocation?: string;
   savedPincode?: string;
@@ -11,29 +13,21 @@ interface SearchEmptyStateProps {
 }
 
 export const SearchEmptyState: React.FC<SearchEmptyStateProps> = ({
+  copy,
   tempPincode,
   tempLocation,
   savedPincode,
   onResetFilters,
 }) => {
   const activeLoc = tempPincode || tempLocation || savedPincode;
-  const heading = tempPincode
-    ? `No Purohits Found for PIN ${tempPincode}`
-    : tempLocation
-      ? `No Purohits Found Near ${tempLocation}`
-      : savedPincode
-        ? `No Purohits Currently Serving PIN ${savedPincode}`
-        : 'No Priests Found';
-
-  const description = activeLoc
-    ? `No verified Acharyas matched all your active criteria in ${activeLoc}. Try clearing some filters or searching another nearby area.`
-    : 'No verified priests matched your search criteria. Try selecting another ceremony or resetting your filters.';
+  const heading = activeLoc ? copy.emptyTitleLocation(activeLoc) : copy.emptyTitleDefault;
+  const description = activeLoc ? copy.emptyDescLocation(activeLoc) : copy.emptyDescDefault;
 
   return (
-    <div className="border-2 border-amber-300 bg-white text-center py-14 px-4 shadow-xs rounded-xl">
+    <div className="border border-amber-300 bg-white text-center py-12 px-4 shadow-xs rounded-xl">
       <div className="max-w-md mx-auto space-y-3">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-md bg-amber-100 text-red-700 border-2 border-amber-300">
-          <Search className="h-6 w-6" />
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-lg bg-amber-100 text-red-800 border border-amber-300">
+          <Search className="h-5 w-5" />
         </div>
         <h2 className="text-base font-bold font-serif text-stone-900">{heading}</h2>
         <p className="text-xs text-stone-600 leading-relaxed">{description}</p>
@@ -43,10 +37,10 @@ export const SearchEmptyState: React.FC<SearchEmptyStateProps> = ({
               <Button
                 variant="outline"
                 size="sm"
-                className="text-xs gap-1.5 border-2 border-amber-300 rounded-md cursor-pointer bg-white text-stone-800"
+                className="text-xs gap-1.5 border-amber-300 rounded-md cursor-pointer bg-white text-stone-800"
               >
-                <MapPin className="h-3.5 w-3.5 text-red-700" />
-                <span>Manage Puja Locations</span>
+                <MapPin className="h-3.5 w-3.5 text-red-800" />
+                <span>{copy.manageAddresses}</span>
               </Button>
             </Link>
           )}
@@ -54,10 +48,10 @@ export const SearchEmptyState: React.FC<SearchEmptyStateProps> = ({
             variant="outline"
             size="sm"
             onClick={onResetFilters}
-            className="text-xs gap-1.5 border-2 border-amber-300 rounded-md cursor-pointer"
+            className="text-xs gap-1.5 border-amber-300 rounded-md cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>Reset Filters</span>
+            <span>{copy.resetSearch}</span>
           </Button>
         </div>
       </div>

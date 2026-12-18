@@ -11,17 +11,16 @@
 ## 2. End-to-End Request & Data Flow
 
 ```
-User Input (Search Bar / Natural Language / Quick Chips / Filters)
+User Input (Unified SearchInput: Keyword or EN/BN/Romanized-BN NL Query)
    │
    ▼
-[Frontend: parsePreferences (EN + BN + Romanized BN) + extractSemanticQuery]
-   │  (produces structured chips + remaining semanticQuery)
-   ▼
-GET /api/v1/priests?q=...&semanticQuery=...&pincode=...&selectedAddressId=...&catalogId=...&language=...&maxPrice=...&date=...
+GET /api/v1/priests?q=...&pincode=...&selectedAddressId=...&catalogId=...&language=...&maxPrice=...&date=...
    │
    ▼
 [Backend: optionalAuth middleware -> req.user?.id]
    │
+   ├──► 1. Query Understanding (QueryUnderstandingService + SearchNormalizationService)
+   │       EN / BN / Romanized-BN -> SearchIntent (Zod-validated) + semanticQuery
    ├──► 1. Location Resolution (location-resolver.ts)
    │       explicit (pincode/area/city) > selectedAddressId > user default address > none
    │
@@ -48,8 +47,9 @@ GET /api/v1/priests?q=...&semanticQuery=...&pincode=...&selectedAddressId=...&ca
 
 ## 3. Component & Module Responsibilities
 
-### 3.1 Multilingual NLP & Query Understanding
-- **Target Module:** `frontend/src/lib/parsePreferences.ts` (and optional shared dictionary/backend helper)
+### 3.1 Multilingual NLP & Query Understanding (Backend-Centralized)
+- **Canonical Module:** `backend/src/services/query-understanding.service.ts` + `backend/src/services/search-normalization.service.ts` (validated by `backend/src/schemas/search-intent.schema.ts`)
+- **Single Source of Truth:** Client-side `parsePreferences.ts` was removed to eliminate duplicate synonym/normalization tables; the frontend renders `meta.understoodPreferences` returned directly from `GET /api/v1/priests`.
 - **Languages Supported:**
   - **English:** `"Bengali-speaking priest for Durga Puja near Salt Lake within ₹5000"`
   - **Bengali (`বাংলা`):** `"সল্ট লেকে ৫০০০ টাকার মধ্যে দুর্গাপূজার জন্য বাঙালি পুরোহিত চাই"`

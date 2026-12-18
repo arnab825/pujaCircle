@@ -32,11 +32,11 @@ export class PriestController {
   // GET /api/v1/priests
   async searchPriests(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const priests = await priestService.searchPriests(req.query as any, {
+      const result = await priestService.searchPriestsWithMeta(req.query as any, {
         userId: req.user?.id,
         isAdmin: req.user?.role === 'ADMIN',
       });
-      sendSuccess(res, 'Verified priests retrieved.', priests);
+      sendSuccess(res, 'Verified priests retrieved.', result.priests, 200, result.meta);
     } catch (error) {
       next(error);
     }
@@ -46,11 +46,11 @@ export class PriestController {
   async understandQuery(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const q = typeof req.query.q === 'string' ? req.query.q : '';
-      const intent = await queryUnderstandingService.understand({ q });
+      const searchIntent = await queryUnderstandingService.understandQuery(q);
       sendSuccess(res, 'Query understood.', {
-        understoodPreferences: intent.understoodPreferences,
-        semanticQuery: intent.semanticQuery,
-        intent,
+        understoodPreferences: searchIntent.understoodPreferences,
+        semanticQuery: searchIntent.intent.semanticQuery,
+        searchIntent,
       });
     } catch (error) {
       next(error);

@@ -1,6 +1,7 @@
 import {
   Priest,
   PriestFilterParams,
+  PriestSearchMeta,
   Ritual,
   PriestService,
 } from '@/types/priest.types';
@@ -14,35 +15,33 @@ import { CalculatedSlot } from '@/lib/availabilityUtils';
 
 // Frontend API service for Purohit profiles, rituals, services, and availability slots
 export const priestApi = {
-  // Public Approved Priests listing
+  // Public Approved Priests listing (returns array for backward compatibility)
   getPriests: async (
     params?: PriestFilterParams,
     options?: { signal?: AbortSignal }
   ): Promise<Priest[]> => {
+    const result = await priestApi.searchPriests(params, options);
+    return result.priests;
+  },
+
+  // Unified Smart Search returning both ranked priests and backend meta
+  searchPriests: async (
+    params?: PriestFilterParams,
+    options?: { signal?: AbortSignal }
+  ): Promise<{ priests: Priest[]; meta?: PriestSearchMeta }> => {
     try {
       const res = await apiClient.get('/priests', { params, signal: options?.signal });
-      return (res as any).data || res;
+      const payload = res as any;
+      return {
+        priests: payload?.data || payload || [],
+        meta: payload?.meta,
+      };
     } catch (error: any) {
       if (error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED') {
         throw error;
       }
-      logAppError('priestApi.getPriests', error, { params });
+      logAppError('priestApi.searchPriests', error, { params });
       throw error;
-    }
-  },
-
-  understandQuery: async (
-    q: string,
-    options?: { signal?: AbortSignal }
-  ): Promise<{ understoodPreferences: any[]; semanticQuery?: string }> => {
-    try {
-      const res = await apiClient.get('/priests/understand', {
-        params: { q },
-        signal: options?.signal,
-      });
-      return (res as any).data || res;
-    } catch {
-      return { understoodPreferences: [] };
     }
   },
 

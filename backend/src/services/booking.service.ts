@@ -3,7 +3,7 @@ import { eq, and, or, desc, inArray, sql } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 import { db } from '@/db/index.js';
 import { bookings, priestProfiles, priestServices, pujaCatalog, addresses, users } from '@/models/index.js';
-import { CreateBookingInput, RatingInput } from '@/schemas/booking.schema.js';
+import { CreateBookingInput, RatingInput, ValidateBookingLocationInput } from '@/schemas/booking.schema.js';
 import { AppError } from '@/utils/AppError.js';
 import { availabilityService, parseISTDateTime, toISTDateString, toISTTimeString } from '@/services/availability.service.js';
 import { resolvePriestProfileId, areDistrictsEquivalent } from '@/services/priest.service.js';
@@ -36,6 +36,62 @@ type RawBookingRecord = typeof bookings.$inferSelect & {
   address?: typeof addresses.$inferSelect | null;
   priestService?: typeof priestServices.$inferSelect | null;
 };
+
+function doesPriestServeLocation(
+  priestProfile: {
+    pincode?: string | null;
+    city?: string | null;
+    serviceAreas?: string[] | null;
+  },
+  loc: {
+    pincode?: string | null;
+    locality?: string | null;
+    villageTown?: string | null;
+    city?: string | null;
+    district?: string | null;
+  }
+): boolean {
+  const priestHomePin = (priestProfile.pincode || '').trim().replace(/\D/g, '');
+  const rawAreas: string[] = priestProfile.serviceAreas || [];
+  if (!rawAreas.length && !priestHomePin) return true;
+
+  const cleanVenuePin = (loc.pincode || '').trim().replace(/\D/g, '');
+  const cleanAreas = rawAreas.map((a) => stripPinPrefix(a).toLowerCase()).filter(Boolean);
+  const rawAreasStr = JSON.stringify(rawAreas).toLowerCase();
+
+  const samePin = Boolean(priestHomePin && cleanVenuePin && priestHomePin === cleanVenuePin);
+  const pinInAreas = Boolean(cleanVenuePin && rawAreasStr.includes(cleanVenuePin));
+
+  const venueTokens = [loc.locality, loc.villageTown, loc.city, loc.district]
+    .filter(Boolean)
+    .map((t) => t!.toLowerCase().trim());
+
+  const placeMatch = cleanAreas.some((area) =>
+    venueTokens.some((token) => token.includes(area) || area.includes(token))
+  );
+
+  const districtMatch = Boolean(
+    (loc.district && priestProfile.city && areDistrictsEquivalent(loc.district, priestProfile.city)) ||
+    (loc.city && priestProfile.city && areDistrictsEquivalent(loc.city, priestProfile.city))
+  );
+
+  return samePin || pinInAreas || placeMatch || districtMatch;
+}
+
+export type BookingLocationAction =
+  | 'PROCEED_WITH_SAVED'
+  | 'ADD_ADDRESS'
+  | 'REPLACE_ADDRESS'
+  | 'UNSUPPORTED_LOCATION';
+
+export interface ValidateBookingLocationResult {
+  isServed: boolean;
+  action: BookingLocationAction;
+  matchedSavedAddressId?: string;
+  savedAddressCount: number;
+  savedAddresses: Array<typeof addresses.$inferSelect>;
+  message: string;
+}
 
 // Service managing ceremony reservations, status transitions, completion verification, and devotee reviews
 export class BookingService {
@@ -113,6 +169,123 @@ export class BookingService {
     return this.formatBookingResponse(booking);
   }
 
+  // Pre-booking validation: verifies priest service area & checks user's saved addresses in DB
+  async validateBookingLocation(
+    userId: string,
+    input: ValidateBookingLocationInput
+  ): Promise<ValidateBookingLocationResult> {
+    const resolvedPriestId = await resolvePriestProfileId(input.priestId);
+    if (!resolvedPriestId) {
+      throw new AppError(404, 'Priest profile not found.');
+    }
+
+    const [priestProfile] = await db
+      .select({
+        id: priestProfiles.id,
+        pincode: priestProfiles.pincode,
+        city: priestProfiles.city,
+        serviceAreas: priestProfiles.serviceAreas,
+        approvalStatus: priestProfiles.approvalStatus,
+        accountStatus: users.accountStatus,
+      })
+      .from(priestProfiles)
+      .innerJoin(users, eq(priestProfiles.userId, users.id))
+      .where(eq(priestProfiles.id, resolvedPriestId))
+      .limit(1);
+
+    if (!priestProfile || priestProfile.approvalStatus !== 'APPROVED' || priestProfile.accountStatus !== 'ACTIVE') {
+      throw new AppError(400, 'Selected Purohit is not currently available for bookings.');
+    }
+
+    const savedAddresses = await db
+      .select()
+      .from(addresses)
+      .where(eq(addresses.userId, userId))
+      .orderBy(desc(addresses.isDefault));
+
+    let targetLoc: {
+      pincode?: string | null;
+      locality?: string | null;
+      villageTown?: string | null;
+      city?: string | null;
+      district?: string | null;
+    } = input;
+
+    let matchedSaved = input.addressId
+      ? savedAddresses.find((a) => a.id === input.addressId)
+      : undefined;
+
+    if (input.addressId && !matchedSaved) {
+      throw new AppError(404, 'Selected address not found.');
+    }
+
+    if (!matchedSaved && (input.pincode || input.locality || input.city)) {
+      matchedSaved = savedAddresses.find((a) => {
+        if (input.pincode && a.pincode === input.pincode) return true;
+        const locLower = (input.locality || input.city || '').trim().toLowerCase();
+        if (!locLower) return false;
+        return (
+          (a.locality || '').toLowerCase().includes(locLower) ||
+          (a.villageTown || '').toLowerCase().includes(locLower) ||
+          a.city.toLowerCase().includes(locLower)
+        );
+      });
+    }
+
+    if (matchedSaved) {
+      targetLoc = matchedSaved;
+    } else if (!input.pincode && !input.locality && !input.city && savedAddresses.length > 0) {
+      matchedSaved = savedAddresses[0];
+      targetLoc = matchedSaved;
+    }
+
+    const hasTargetLocation = Boolean(
+      targetLoc.pincode || targetLoc.locality || targetLoc.villageTown || targetLoc.city || targetLoc.district
+    );
+    const isServed = hasTargetLocation ? doesPriestServeLocation(priestProfile, targetLoc) : true;
+
+    if (!isServed) {
+      return {
+        isServed: false,
+        action: 'UNSUPPORTED_LOCATION',
+        savedAddressCount: savedAddresses.length,
+        savedAddresses,
+        message: `The selected Purohit does not serve ${
+          targetLoc.locality || targetLoc.city || targetLoc.pincode
+        }. Please choose a location within their service area.`,
+      };
+    }
+
+    if (matchedSaved) {
+      return {
+        isServed: true,
+        action: 'PROCEED_WITH_SAVED',
+        matchedSavedAddressId: matchedSaved.id,
+        savedAddressCount: savedAddresses.length,
+        savedAddresses,
+        message: 'Selected venue address is saved and within the Purohit service area.',
+      };
+    }
+
+    if (savedAddresses.length >= 2) {
+      return {
+        isServed: true,
+        action: 'REPLACE_ADDRESS',
+        savedAddressCount: savedAddresses.length,
+        savedAddresses,
+        message: 'You already have 2 saved addresses. Please select one to replace before booking.',
+      };
+    }
+
+    return {
+      isServed: true,
+      action: 'ADD_ADDRESS',
+      savedAddressCount: savedAddresses.length,
+      savedAddresses,
+      message: 'Please complete and save this venue address before confirming your booking.',
+    };
+  }
+
   // Submit a new ceremony reservation request in PENDING state
   async createBooking(userId: string, data: CreateBookingInput): Promise<BookingViewModel> {
     const resolvedPriestId = await resolvePriestProfileId(data.priestId);
@@ -160,42 +333,11 @@ export class BookingService {
       throw new AppError(400, 'Selected Purohit is not currently available for bookings.');
     }
 
-    if (addr.pincode) {
-      const cleanVenuePin = addr.pincode.trim().replace(/\D/g, '');
-      const priestHomePin = (priestProfile.pincode || '').trim().replace(/\D/g, '');
-      const rawAreas: string[] = priestProfile.serviceAreas || [];
-      const cleanAreas = rawAreas.map((a) => stripPinPrefix(a).toLowerCase()).filter(Boolean);
-      const rawAreasStr = JSON.stringify(rawAreas).toLowerCase();
-
-      // 1. Same home PIN
-      const samePin = Boolean(priestHomePin && priestHomePin === cleanVenuePin);
-
-      // 2. Direct pincode match in raw areas (legacy data support)
-      const pinInAreas = cleanVenuePin ? rawAreasStr.includes(cleanVenuePin) : false;
-
-      // 3. Place name match with venue address
-      const venueTokens = [addr.locality, addr.villageTown, addr.city, addr.district]
-        .filter(Boolean)
-        .map((t) => t!.toLowerCase().trim());
-
-      const placeMatch = cleanAreas.some((area) =>
-        venueTokens.some((token) => token.includes(area) || area.includes(token))
+    if (addr.pincode && !doesPriestServeLocation(priestProfile, addr)) {
+      throw new AppError(
+        400,
+        `The selected Purohit does not provide puja services in ${addr.locality || addr.city || addr.pincode}. Please select a venue address within the Purohit's service localities.`
       );
-
-      // 4. District locker check
-      const districtMatch = Boolean(
-        (addr.district && priestProfile.city && areDistrictsEquivalent(addr.district, priestProfile.city)) ||
-        (addr.city && priestProfile.city && areDistrictsEquivalent(addr.city, priestProfile.city))
-      );
-
-      const servesVenue = samePin || pinInAreas || placeMatch || districtMatch;
-
-      if (!servesVenue && (rawAreas.length || priestHomePin)) {
-        throw new AppError(
-          400,
-          `The selected Purohit does not provide puja services in ${addr.locality || addr.city || addr.pincode}. Please select a venue address within the Purohit's service localities.`
-        );
-      }
     }
 
     // Generate collision-resistant unique booking reference e.g. PC-2026-X8K9M2
@@ -303,63 +445,82 @@ export class BookingService {
       throw new AppError(400, slotCheck.reason || 'The priest is not available during this time slot.');
     }
 
-    // Prevent accidental duplicate bookings by the same devotee for the same priest and time slot
-    const [existingDuplicate] = await db
-      .select({ id: bookings.id })
-      .from(bookings)
-      .where(
-        and(
-          eq(bookings.userId, userId),
-          eq(bookings.priestId, resolvedPriestId),
-          eq(bookings.bookingDate, data.bookingDate),
-          eq(bookings.startTime, startTime),
-          or(eq(bookings.status, 'PENDING'), eq(bookings.status, 'CONFIRMED'))
-        )
-      )
-      .limit(1);
-
-    if (existingDuplicate) {
-      throw new AppError(409, 'You already have an active booking for this ceremony with this priest at this date and time.');
-    }
-
     let scheduledDate = parseISTDateTime(data.bookingDate, startTime.length === 5 ? startTime : '09:00');
     if (isNaN(scheduledDate.getTime())) {
       scheduledDate = new Date();
     }
 
-    const [newBooking] = await db
-      .insert(bookings)
-      .values({
-        bookingReference,
-        userId,
-        priestId: resolvedPriestId,
-        priestServiceId: data.priestServiceId || null,
-        pujaCatalogId: resolvedPujaCatalogId || null,
-        addressId: data.addressId,
-        venueAddressSnapshot: {
-          id: addr.id,
-          houseNo: addr.houseNo,
-          street: addr.street,
-          locality: addr.locality,
-          villageTown: addr.villageTown,
-          city: addr.city,
-          district: addr.district,
-          state: addr.state,
-          pincode: addr.pincode,
-        },
-        serviceName,
-        servicePrice,
-        totalPrice,
-        bookingDate: data.bookingDate,
-        startTime,
-        endTime,
-        scheduledDate,
-        status: 'PENDING',
-        paymentMethod: 'OFFLINE_CASH',
-        paymentStatus: 'PENDING',
-        specialInstructions: data.specialInstructions || data.notes || (data as any).userNotes || null,
-      })
-      .returning();
+    const completeAddress = [
+      addr.houseNo,
+      addr.street,
+      data.landmark,
+      addr.locality || addr.villageTown,
+      addr.city,
+      addr.district,
+      addr.state,
+      addr.pincode,
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+    const newBooking = await db.transaction(async (tx) => {
+      // Prevent accidental duplicate bookings by the same devotee for the same priest and time slot
+      const [existingDuplicate] = await tx
+        .select({ id: bookings.id })
+        .from(bookings)
+        .where(
+          and(
+            eq(bookings.userId, userId),
+            eq(bookings.priestId, resolvedPriestId),
+            eq(bookings.bookingDate, data.bookingDate),
+            eq(bookings.startTime, startTime),
+            or(eq(bookings.status, 'PENDING'), eq(bookings.status, 'CONFIRMED'))
+          )
+        )
+        .limit(1);
+
+      if (existingDuplicate) {
+        throw new AppError(409, 'You already have an active booking for this ceremony with this priest at this date and time.');
+      }
+
+      const [inserted] = await tx
+        .insert(bookings)
+        .values({
+          bookingReference,
+          userId,
+          priestId: resolvedPriestId,
+          priestServiceId: data.priestServiceId || null,
+          pujaCatalogId: resolvedPujaCatalogId || null,
+          addressId: data.addressId,
+          venueAddressSnapshot: {
+            id: addr.id,
+            completeAddress,
+            houseNo: addr.houseNo,
+            street: addr.street,
+            landmark: data.landmark || null,
+            locality: addr.locality,
+            villageTown: addr.villageTown,
+            city: addr.city,
+            district: addr.district,
+            state: addr.state,
+            pincode: addr.pincode,
+          },
+          serviceName,
+          servicePrice,
+          totalPrice,
+          bookingDate: data.bookingDate,
+          startTime,
+          endTime,
+          scheduledDate,
+          status: 'PENDING',
+          paymentMethod: 'OFFLINE_CASH',
+          paymentStatus: 'PENDING',
+          specialInstructions: data.specialInstructions || data.notes || (data as any).userNotes || null,
+        })
+        .returning();
+
+      return inserted;
+    });
 
     const createdBooking = await this.getBookingById(newBooking.id);
 

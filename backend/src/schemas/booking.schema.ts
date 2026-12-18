@@ -19,6 +19,7 @@ export const createBookingSchema = z.object({
   servicePrice: z.coerce.number().int().positive('Price must be greater than zero').optional(),
   serviceName: z.string().optional(),
   specialInstructions: z.string().trim().max(1000).optional(),
+  landmark: z.string().trim().max(255).optional(),
   notes: z.string().trim().max(1000).optional(),
   userNotes: z.string().trim().max(1000).optional(),
 });
@@ -47,6 +48,17 @@ export const bookingQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
+export const validateBookingLocationSchema = z.object({
+  priestId: z.string().uuid('Invalid Priest ID format'),
+  addressId: z.string().uuid('Invalid Address ID format').optional(),
+  pincode: z.string().trim().regex(/^\d{6}$/, 'PIN code must be a 6-digit number').optional(),
+  locality: z.string().trim().max(255).optional(),
+  city: z.string().trim().max(100).optional(),
+  district: z.string().trim().max(100).optional(),
+  state: z.string().trim().max(100).optional(),
+});
+
+export type ValidateBookingLocationInput = z.infer<typeof validateBookingLocationSchema>;
 export type CreateBookingInput = z.infer<typeof createBookingSchema>;
 export type RatingInput = z.infer<typeof ratingSchema>;
 export type BookingActionReasonInput = z.infer<typeof bookingActionReasonSchema>;

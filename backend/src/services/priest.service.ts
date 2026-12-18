@@ -11,7 +11,7 @@ import {
 } from '@/schemas/priest.schema.js';
 import { cloudinaryService } from '@/services/cloudinary.service.js';
 import { toISTDateString, toISTTimeString } from '@/services/availability.service.js';
-import { priestSearchService, syncServiceEmbedding } from '@/services/priest-search.service.js';
+import { priestSearchService, PriestSearchResult, syncServiceEmbedding } from '@/services/priest-search.service.js';
 import { AppError } from '@/utils/AppError.js';
 import { PriestViewModel, PriestServiceViewModel, toPriestViewModel } from '@/views/priest.view.js';
 import { stripPinPrefix } from '@/utils/format.util.js';
@@ -74,6 +74,13 @@ export class PriestService {
     caller?: { userId?: string; isAdmin?: boolean }
   ): Promise<PriestViewModel[]> {
     return priestSearchService.searchPriests(params, caller);
+  }
+
+  async searchPriestsWithMeta(
+    params?: PriestFilterParams & { page?: number; limit?: number; selectedAddressId?: string },
+    caller?: { userId?: string; isAdmin?: boolean }
+  ): Promise<PriestSearchResult> {
+    return priestSearchService.searchPriestsWithMeta(params, caller);
   }
 
   // Retrieve a single priest profile with configured services

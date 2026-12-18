@@ -1,3 +1,5 @@
+import { getCeremonyEmbeddingAliases } from '@/services/search-normalization.service.js';
+
 export interface EmbeddingServiceInput {
   serviceName: string;
   category?: string | null;
@@ -80,6 +82,15 @@ export function buildServiceEmbeddingText(
   ]);
   if (materials.length > 0) {
     parts.push(`Samagri: ${materials.join(', ')}`);
+  }
+
+  // Enrich with multilingual (Bengali + Romanized Bengali) ceremony aliases for cross-lingual E5 retrieval
+  const aliases = uniqueClean([
+    ...getCeremonyEmbeddingAliases(serviceName),
+    ...getCeremonyEmbeddingAliases(catalogName),
+  ]);
+  if (aliases.length > 0) {
+    parts.push(`Aliases: ${aliases.join(', ')}`);
   }
 
   return parts.join(' | ');

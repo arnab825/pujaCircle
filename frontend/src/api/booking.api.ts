@@ -8,8 +8,40 @@ export interface ApiResponse<T = any> {
   data?: T;
 }
 
+export interface ValidateBookingLocationRequest {
+  priestId: string;
+  addressId?: string;
+  pincode?: string;
+  locality?: string;
+  city?: string;
+}
+
+export interface ValidateBookingLocationResponse {
+  isServed: boolean;
+  action: 'PROCEED_WITH_SAVED' | 'ADD_ADDRESS' | 'REPLACE_ADDRESS' | 'UNSUPPORTED_LOCATION';
+  matchedSavedAddressId?: string;
+  savedAddressCount: number;
+  savedAddresses: any[];
+  message: string;
+}
+
 // Frontend API service for ceremony reservations, statuses, and devotee ratings
 export const bookingApi = {
+  validateBookingLocation: async (
+    data: ValidateBookingLocationRequest
+  ): Promise<ApiResponse<ValidateBookingLocationResponse>> => {
+    try {
+      const res = await apiClient.post('/bookings/validate-location', data);
+      return res as any;
+    } catch (error) {
+      logAppError('bookingApi.validateBookingLocation', error, { data });
+      return {
+        success: false,
+        message: getUserFriendlyErrorMessage(error, 'Could not validate booking location.'),
+      };
+    }
+  },
+
   createBooking: async (data: CreateBookingRequest): Promise<ApiResponse<Booking>> => {
     try {
       const res = await apiClient.post('/bookings', data);

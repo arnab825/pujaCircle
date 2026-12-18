@@ -27,6 +27,7 @@ interface BookingConfirmationDialogProps {
   userAddresses: Address[];
   selectedAddressId: string;
   onSelectAddressId: (id: string) => void;
+  onRequestAddAddress?: () => void;
   userNotes: string;
   onChangeNotes: (notes: string) => void;
   isSubmitting: boolean;
@@ -50,6 +51,7 @@ export const BookingConfirmationDialog: React.FC<BookingConfirmationDialogProps>
   userAddresses,
   selectedAddressId,
   onSelectAddressId,
+  onRequestAddAddress,
   userNotes,
   onChangeNotes,
   isSubmitting,
@@ -108,12 +110,22 @@ export const BookingConfirmationDialog: React.FC<BookingConfirmationDialogProps>
               <Label className="text-xs font-bold text-stone-900">
                 Puja Sanctum Venue (Home Address)
               </Label>
-              <Link
-                to="/user/addresses"
-                className="text-xs text-red-700 hover:underline font-bold flex items-center gap-1"
-              >
-                <Plus className="h-3 w-3" /> Add Address
-              </Link>
+              {onRequestAddAddress ? (
+                <button
+                  type="button"
+                  onClick={onRequestAddAddress}
+                  className="text-xs text-red-700 hover:underline font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="h-3 w-3" /> {userAddresses.length >= 2 ? 'Replace Address' : 'Add Address'}
+                </button>
+              ) : (
+                <Link
+                  to="/user/addresses"
+                  className="text-xs text-red-700 hover:underline font-bold flex items-center gap-1"
+                >
+                  <Plus className="h-3 w-3" /> Add Address
+                </Link>
+              )}
             </div>
 
             {userAddresses.length === 0 ? (
@@ -121,14 +133,25 @@ export const BookingConfirmationDialog: React.FC<BookingConfirmationDialogProps>
                 <p className="text-xs">
                   You have no saved addresses. An address with PIN code is required for the priest to arrive.
                 </p>
-                <Link to="/user/addresses">
+                {onRequestAddAddress ? (
                   <Button
+                    type="button"
                     size="sm"
-                    className="text-xs h-7.5 bg-red-700 hover:bg-red-800 text-white rounded-md"
+                    onClick={onRequestAddAddress}
+                    className="text-xs h-7.5 bg-red-700 hover:bg-red-800 text-white rounded-md cursor-pointer"
                   >
                     + Add Address
                   </Button>
-                </Link>
+                ) : (
+                  <Link to="/user/addresses">
+                    <Button
+                      size="sm"
+                      className="text-xs h-7.5 bg-red-700 hover:bg-red-800 text-white rounded-md"
+                    >
+                      + Add Address
+                    </Button>
+                  </Link>
+                )}
               </div>
             ) : (
               <div className="space-y-2">
