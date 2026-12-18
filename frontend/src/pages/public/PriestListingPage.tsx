@@ -8,7 +8,7 @@ import { Priest } from '@/types/priest.types';
 import { PriestCard } from '@/components/priest/PriestCard';
 import { PreferenceTextBox } from '@/components/priest/PreferenceTextBox';
 import { UnderstoodChips } from '@/components/priest/UnderstoodChips';
-import { parsePreferences, ParsedPreference } from '@/lib/parsePreferences';
+import { parsePreferences, extractSemanticQuery, ParsedPreference } from '@/lib/parsePreferences';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -74,6 +74,7 @@ export const PriestListingPage: React.FC = () => {
 
   // Search & Filter States
   const [searchQuery, setSearchQuery] = useState(initialQuery);
+  const [semanticQuery, setSemanticQuery] = useState<string | undefined>(undefined);
   const [activeCatalogId, setActiveCatalogId] = useState<string>(catalogIdParam);
   const [activeServiceName, setActiveServiceName] = useState<string>(serviceParam);
   const [activeLanguage, setActiveLanguage] = useState<string>('All');
@@ -84,6 +85,8 @@ export const PriestListingPage: React.FC = () => {
   const [parsedLocation, setParsedLocation] = useState<string | undefined>(undefined);
   const [parsedPreferences, setParsedPreferences] = useState<ParsedPreference[]>([]);
   const [hasSubmittedPreference, setHasSubmittedPreference] = useState(false);
+  const [isEditingTempLocation, setIsEditingTempLocation] = useState(false);
+  const [tempLocationDraft, setTempLocationDraft] = useState('');
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
   // Load devotee's registered addresses on mount (or when updated)
@@ -138,11 +141,14 @@ export const PriestListingPage: React.FC = () => {
         const data = await priestApi.getPriests(
           {
             searchQuery: searchQuery || undefined,
-            pincode: parsedPincode || effectivePincode,
-            locality: parsedLocation || effectiveLocality || undefined,
+            semanticQuery: semanticQuery || undefined,
+            pincode: parsedPincode || (parsedLocation ? undefined : effectivePincode),
+            locality: parsedLocation ? undefined : effectiveLocality || undefined,
+            serviceArea: parsedLocation || undefined,
             catalogId: activeCatalogId || undefined,
             serviceName: activeServiceName || undefined,
             language: activeLanguage !== 'All' ? activeLanguage : undefined,
+            preferredLanguage: activeLanguage !== 'All' ? activeLanguage : undefined,
             minExperience: activeMinExp > 0 ? activeMinExp : undefined,
             maxPrice: activeMaxPrice,
             date: activeDate,
@@ -176,17 +182,24 @@ export const PriestListingPage: React.FC = () => {
         abortControllerRef.current.abort();
       }
     };
-  }, [searchQuery, effectivePincode, parsedPincode, parsedLocation, activeCatalogId, activeServiceName, activeLanguage, activeMinExp, activeMaxPrice, activeDate]);
+  }, [searchQuery, semanticQuery, effectivePincode, parsedPincode, parsedLocation, activeCatalogId, activeServiceName, activeLanguage, activeMinExp, activeMaxPrice, activeDate]);
 
   const handlePreferenceSubmit = (text: string) => {
     let detected: ParsedPreference[] = [];
+    const dynamicLocations = Array.from(
+      new Set(
+        priests.flatMap((p) => [p.city, ...(p.serviceAreas || [])]).filter(Boolean) as string[]
+      )
+    );
     try {
-      detected = parsePreferences(text);
+      detected = parsePreferences(text, dynamicLocations);
     } catch {
       detected = [];
     }
     setParsedPreferences(detected);
     setHasSubmittedPreference(true);
+    const extractedSemantic = extractSemanticQuery(text);
+    setSemanticQuery(extractedSemantic || undefined);
 
     if (detected.length === 0) {
       setSearchQuery(text);
@@ -219,10 +232,17 @@ export const PriestListingPage: React.FC = () => {
 
   const handleResetFilters = () => {
     setSearchQuery('');
+    setSemanticQuery(undefined);
     setActiveCatalogId('');
     setActiveServiceName('');
     setActiveLanguage('All');
     setActiveMinExp(0);
+    setActiveMaxPrice(undefined);
+    setActiveDate(undefined);
+    setParsedPincode(undefined);
+    setParsedLocation(undefined);
+    setParsedPreferences([]);
+    setHasSubmittedPreference(false);
     setSearchParams({});
   };
 
@@ -325,7 +345,105 @@ export const PriestListingPage: React.FC = () => {
         </div>
 
         {/* 2. Devotee Address-Based Local Purohit Matching Banner */}
-        {activeAddress && (
+        {(parsedPincode || parsedLocation) ? (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 bg-emerald-50/80 border border-emerald-300 rounded-md text-xs">
+            <div className="flex items-start gap-2 text-stone-800 min-w-0">
+              <MapPin className="h-4 w-4 text-emerald-700 shrink-0 mt-0.5" />
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>
+                    Search location:{" "}
+                    <strong className="text-stone-950 font-bold">
+                      {parsedPincode || parsedLocation}
+                    </strong>
+                  </span>
+                  <span className="px-1.5 py-0.5 bg-emerald-200 text-emerald-950 rounded-sm text-[10px] font-bold">
+                    Temporary override
+                  </span>
+                </div>
+                {effectivePincode && (
+                  <p className="text-[11px] text-stone-600">
+                    Your saved default address (PIN {effectivePincode}) has not been changed.
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-3 shrink-0 self-start sm:self-center">
+              {isEditingTempLocation ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = tempLocationDraft.trim();
+                    if (!trimmed) return;
+                    const isPin = /^\d{6}$/.test(trimmed);
+                    setParsedPincode(isPin ? trimmed : undefined);
+                    setParsedLocation(isPin ? undefined : trimmed);
+                    setParsedPreferences((prev) => {
+                      const withoutLoc = prev.filter(
+                        (p) => !['pincode', 'location', 'savedAddress'].includes(p.key)
+                      );
+                      return [
+                        ...withoutLoc,
+                        isPin
+                          ? { key: 'pincode', label: 'Pincode', value: trimmed }
+                          : { key: 'location', label: 'Location', value: trimmed },
+                      ];
+                    });
+                    setIsEditingTempLocation(false);
+                  }}
+                  className="flex items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    value={tempLocationDraft}
+                    onChange={(e) => setTempLocationDraft(e.target.value)}
+                    placeholder="Area or 6-digit PIN"
+                    className="w-36 rounded border border-emerald-400 bg-white px-2 py-1 text-xs text-stone-800 focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                  />
+                  <button
+                    type="submit"
+                    className="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer"
+                  >
+                    Apply
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingTempLocation(false)}
+                    className="px-2 py-1 rounded border border-stone-300 bg-white text-stone-600 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTempLocationDraft(parsedPincode || parsedLocation || '');
+                      setIsEditingTempLocation(true);
+                    }}
+                    className="text-emerald-800 hover:underline font-bold cursor-pointer"
+                  >
+                    Change
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setParsedPincode(undefined);
+                      setParsedLocation(undefined);
+                      setParsedPreferences((prev) =>
+                        prev.filter((p) => p.key !== 'pincode' && p.key !== 'location')
+                      );
+                    }}
+                    className="text-red-700 hover:underline font-bold cursor-pointer"
+                  >
+                    Use saved address
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        ) : activeAddress && (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 bg-amber-50/90 border border-amber-300 rounded-md text-xs">
             <div className="flex items-center gap-2 text-stone-800 min-w-0">
               <MapPin className="h-4 w-4 text-red-700 shrink-0" />

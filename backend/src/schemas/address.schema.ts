@@ -11,6 +11,7 @@ export const createAddressSchema = z.object({
   state: z.string().trim().min(1, 'State is required').max(100),
   pincode: z.string().trim().regex(/^\d{6}$/, 'PIN code must be a 6-digit number'),
   isDefault: z.boolean().optional().default(false),
+  replaceAddressId: z.string().uuid('Invalid address ID to replace').optional(),
 });
 
 export const updateAddressSchema = createAddressSchema.partial();

@@ -30,6 +30,7 @@ const KNOWN_LOCATIONS = [
   'Salt Lake',
   'Jadavpur',
   'Kolkata',
+  'Bardhaman',
   'Ballygunge',
   'New Town',
   'Howrah',
@@ -37,6 +38,13 @@ const KNOWN_LOCATIONS = [
   'Dum Dum',
   'Tollygunge',
   'Garia',
+  'Durgapur',
+  'Asansol',
+  'Siliguri',
+  'Hooghly',
+  'Nadia',
+  'South 24 Parganas',
+  'North 24 Parganas',
 ];
 
 const MONTHS: Record<string, string> = {
@@ -54,11 +62,45 @@ const MONTHS: Record<string, string> = {
   december: '12', dec: '12',
 };
 
+function editDistance(a: string, b: string): number {
+  const dp = Array.from({ length: a.length + 1 }, (_, i) =>
+    Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0))
+  );
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      dp[i][j] =
+        a[i - 1] === b[j - 1]
+          ? dp[i - 1][j - 1]
+          : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+    }
+  }
+  return dp[a.length][b.length];
+}
+
+function findFuzzyLocation(text: string, locations: string[]): string | undefined {
+  const exact = locations.find((loc) => text.includes(loc.toLowerCase()));
+  if (exact) return exact;
+
+  const words = text.split(/[^a-z0-9]+/).filter((w) => w.length >= 5);
+  for (const loc of locations) {
+    const locLower = loc.toLowerCase();
+    if (locLower.length < 5) continue;
+    const maxDist = locLower.length >= 8 ? 2 : 1;
+    if (words.some((w) => editDistance(w, locLower) <= maxDist)) {
+      return loc;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Parses a natural-language puja requirement sentence into structured preferences.
  * Uses simple keyword matching and regular expressions (no AI/NLP).
  */
-export function parsePreferences(rawText: string): ParsedPreference[] {
+export function parsePreferences(
+  rawText: string,
+  dynamicLocations: string[] = []
+): ParsedPreference[] {
   if (!rawText || !rawText.trim()) return [];
 
   const text = rawText.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -76,12 +118,15 @@ export function parsePreferences(rawText: string): ParsedPreference[] {
     results.push({ key: 'ceremony', label: 'Ceremony', value: matchedCeremony });
   }
 
-  // 3. Location (6-digit pincode first, otherwise known locality/city)
+  // 3. Location (6-digit pincode first, otherwise dynamic + known locations longest-first)
   const pincodeMatch = text.match(/\b\d{6}\b/);
   if (pincodeMatch) {
     results.push({ key: 'pincode', label: 'Pincode', value: pincodeMatch[0] });
   } else {
-    const matchedLocation = KNOWN_LOCATIONS.find((loc) => text.includes(loc.toLowerCase()));
+    const allLocations = Array.from(
+      new Set([...dynamicLocations, ...KNOWN_LOCATIONS].map((l) => l.trim()).filter(Boolean))
+    ).sort((a, b) => b.length - a.length);
+    const matchedLocation = findFuzzyLocation(text, allLocations);
     if (matchedLocation) {
       results.push({ key: 'location', label: 'Location', value: matchedLocation });
     }
@@ -121,4 +166,42 @@ export function parsePreferences(rawText: string): ParsedPreference[] {
   }
 
   return results;
+}
+
+/**
+ * Extracts the remaining ritual/service description for semantic embedding
+ * by removing structured filter phrases (budget, pincode, date, location, language, filler words).
+ */
+export function extractSemanticQuery(rawText: string): string {
+  if (!rawText || !rawText.trim()) return '';
+
+  let cleaned = rawText.trim();
+
+  // Remove budget phrases
+  cleaned = cleaned.replace(
+    /\b(?:under|below|within|max(?:imum)?|up\s*to|budget(?:\s*is)?)\s*₹?\s*[\d,]+/gi,
+    ' '
+  );
+  cleaned = cleaned.replace(/₹\s*[\d,]+/g, ' ');
+
+  // Remove 6-digit pincodes and full dates
+  cleaned = cleaned.replace(/\b\d{6}\b/g, ' ');
+  cleaned = cleaned.replace(/\b\d{4}-\d{2}-\d{2}\b/g, ' ');
+  cleaned = cleaned.replace(/\b\d{1,2}\s+[a-z]+\s+\d{4}\b/gi, ' ');
+
+  // Remove known languages & locations
+  for (const lang of LANGUAGES) {
+    cleaned = cleaned.replace(new RegExp(`\\b${lang}(?:-speaking)?\\b`, 'gi'), ' ');
+  }
+  for (const loc of KNOWN_LOCATIONS) {
+    cleaned = cleaned.replace(new RegExp(`\\b${loc}\\b`, 'gi'), ' ');
+  }
+
+  // Remove common filler words
+  cleaned = cleaned.replace(
+    /\b(i need|i want|find|looking for|a|an|the|priest|purohit|for|near|in|on|at|with|and|my|is|prefer|speaking)\b/gi,
+    ' '
+  );
+
+  return cleaned.replace(/[.,!?]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
