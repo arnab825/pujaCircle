@@ -40,6 +40,7 @@ const envSchema = z.object({
   // Semantic Embedding Provider Configuration
   EMBEDDING_PROVIDER: z.enum(['local', 'huggingface']).default('local'),
   HF_TOKEN: z.string().optional(),
+  HF_EMBEDDING_ENDPOINT: z.string().url().optional().or(z.literal('')),
   HF_EMBEDDING_MODEL: z.string().default('intfloat/multilingual-e5-small'),
   HF_EMBEDDING_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(20000),
   HF_EMBEDDING_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),

@@ -1,5 +1,11 @@
 export const HF_ROUTER_BASE_URL = 'https://router.huggingface.co/hf-inference/models';
 export const EXPECTED_EMBEDDING_DIMENSIONS = 384;
+const CREDITS_COOLDOWN_MS = 5 * 60 * 1000;
+let cooldownUntil = 0;
+
+export function resetHostedEmbeddingCooldown(): void {
+  cooldownUntil = 0;
+}
 
 export class HostedEmbeddingError extends Error {
   readonly statusCode?: number;
@@ -15,6 +21,7 @@ export class HostedEmbeddingError extends Error {
 
 export interface HostedEmbeddingOptions {
   token?: string;
+  endpoint?: string;
   model?: string;
   timeoutMs?: number;
   maxRetries?: number;
@@ -117,11 +124,19 @@ export async function fetchHuggingFaceEmbedding(
   prefixedInput: string,
   options: HostedEmbeddingOptions = {}
 ): Promise<number[]> {
+  const customEndpoint = (options.endpoint ?? process.env.HF_EMBEDDING_ENDPOINT ?? '').trim();
   const token = (options.token ?? process.env.HF_TOKEN ?? '').trim();
-  if (!token) {
+  if (!customEndpoint && !token) {
     throw new HostedEmbeddingError('HF_TOKEN is not configured for hosted embedding inference.', {
       retryable: false,
     });
+  }
+
+  if (!options.fetchImpl && Date.now() < cooldownUntil) {
+    throw new HostedEmbeddingError(
+      'Hugging Face hosted inference temporarily paused after HTTP 402 (credits exhausted).',
+      { statusCode: 402, retryable: false }
+    );
   }
 
   const model = (
@@ -142,7 +157,12 @@ export async function fetchHuggingFaceEmbedding(
     .split('/')
     .map((seg) => encodeURIComponent(seg))
     .join('/');
-  const endpoint = `${HF_ROUTER_BASE_URL}/${modelPath}/pipeline/feature-extraction`;
+  const endpoint = customEndpoint || `${HF_ROUTER_BASE_URL}/${modelPath}/pipeline/feature-extraction`;
+
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
 
   let lastError: HostedEmbeddingError | null = null;
 
@@ -150,17 +170,19 @@ export async function fetchHuggingFaceEmbedding(
     try {
       const response = await fetchFn(endpoint, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
+        headers,
         body: JSON.stringify({ inputs: prefixedInput }),
         signal: AbortSignal.timeout(timeoutMs),
       });
 
-      if (response.status === 401 || response.status === 403) {
+      if (response.status === 401 || response.status === 402 || response.status === 403) {
+        if (response.status === 402 && !options.fetchImpl) {
+          cooldownUntil = Date.now() + CREDITS_COOLDOWN_MS;
+        }
         throw new HostedEmbeddingError(
-          `Hugging Face authentication failed (HTTP ${response.status}).`,
+          response.status === 402
+            ? 'Hugging Face Inference Provider credits exhausted (HTTP 402).'
+            : `Hugging Face authentication failed (HTTP ${response.status}).`,
           { statusCode: response.status, retryable: false }
         );
       }
